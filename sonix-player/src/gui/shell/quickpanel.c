@@ -1788,6 +1788,11 @@ void quickpanel_init(gui_config_t *cfg) {
 	lv_obj_set_style_pad_column(bright_row, 16, 0);
 	lv_obj_set_scrollable(bright_row, false);
 	lv_obj_set_event_bubble(bright_row, true);
+	// Let the slider's larger hit area extend beyond this 44px layout row.
+	// Keep its layout and drawn size unchanged.
+	lv_obj_set_overflow_visible(bright_row, true);
+	lv_obj_set_ext_draw_size(bright_row, 18);
+	lv_obj_refresh_ext_draw_size(bright_row);
 	lv_obj_set_flex_flow(bright_row, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(bright_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 

@@ -1,6 +1,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include "src/system/library/playcount.h"
 #include "system.h"
 
 #include <dirent.h>
@@ -859,6 +860,7 @@ static void card_databases_detach(void) {
 	if (!card_attached) {
 		return;
 	}
+	playcount_flush();
 	card_attached = false;
 	sd_writable = false;
 

@@ -1,3 +1,4 @@
+#include "src/system/library/playcount.h"
 #include "lvgl/lvgl.h"
 #include "src/system/device/chargescreen.h"
 
@@ -2654,6 +2655,7 @@ int main(int argc, char **argv) {
 	// Stop new module work before ending GUI service. Existing detached work
 	// may finish/dispose privately; process exit is not a proven bounded join.
 	gui_shutdown_completions();
+	playcount_flush();
 	library_prepare_close();
 	playhistory_shutdown();
 	library_checkpoint_shutdown();

@@ -1,12 +1,15 @@
 #include "playcount.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
 #include "lvgl/lvgl.h"
 
+#include "listeningstats.h"
 #include "src/system/audio/audio.h"
+#include "src/system/device/clock.h"
 #include "src/system/library/library.h"
 #include "src/system/listenbrainz/listenbrainz.h"
 #include "src/system/playback/audiobook.h"
@@ -35,7 +38,8 @@
 
 #define FIELD_MAX 256
 
-// GUI thread only. `file` is "" while no play is under way.
+// Playback is sampled on the GUI thread; storage teardown can flush it.
+static pthread_mutex_t play_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct {
 	char file[512];
 	unsigned generation;
@@ -48,10 +52,28 @@ static struct {
 	double boot_start;
 	long long real_start;
 	double duration;
+	double pending_seconds;
+	int pending_plays;
+	unsigned session;
+	char day[11];
 	char artist[FIELD_MAX];
 	char title[FIELD_MAX];
 	char album[FIELD_MAX];
 } play;
+
+static void flush_locked(void) {
+	if (!play.skip && (play.pending_seconds > 0 || play.pending_plays > 0)) {
+		library_stats_record(play.session, play.file, play.day, play.pending_seconds, play.pending_plays);
+	}
+	play.pending_seconds = 0;
+	play.pending_plays = 0;
+}
+
+void playcount_flush(void) {
+	pthread_mutex_lock(&play_lock);
+	flush_locked();
+	pthread_mutex_unlock(&play_lock);
+}
 
 static double boot_seconds(void) {
 	struct timespec ts;
@@ -121,19 +143,40 @@ static void tick_cb(lv_timer_t *timer) {
 	audio_get_progress(&position, &duration);
 	bool skip = radio_is_active() || audiobook_is_playing() || podcastcache_is_episode(file);
 
+	pthread_mutex_lock(&play_lock);
 	double t = boot_seconds();
-	bool same = play.file[0] && strcmp(play.file, file) == 0;
+	unsigned session = library_stats_session();
+	bool same = play.file[0] && strcmp(play.file, file) == 0 && play.session == session;
+	char day[11] = "";
+	if (clock_is_set()) {
+		time_t wall = time(NULL);
+		struct tm date;
+		localtime_r(&wall, &date);
+		strftime(day, sizeof(day), "%Y-%m-%d", &date);
+	}
 	bool again = same && position < AGAIN_NEAR_START_SECS && position + AGAIN_BACK_SECS < play.last_position;
 
 	if (playing && file[0] && (!same || again)) {
+		flush_locked();
+		play.session = session;
+		play.day[0] = '\0';
 		start_play(file, position, skip, t);
 	} else if (!same) {
+		flush_locked();
+		play.session = 0;
+		play.day[0] = '\0';
 		end_play();
 	} else {
 		if (playing && play.was_playing) {
 			double step = t - play.last_tick;
 			if (step > 0 && step < STEP_MAX_SECS) {
 				play.listened += step;
+				if (!play.skip) {
+					play.pending_seconds += step;
+					if (day[0]) {
+						snprintf(play.day, sizeof(play.day), "%s", day);
+					}
+				}
 			}
 		}
 		play.was_playing = playing;
@@ -151,14 +194,15 @@ static void tick_cb(lv_timer_t *timer) {
 		counts = !play.skip && playcount_play_counts(play.duration, play.listened);
 		if (counts && !play.counted) {
 			play.counted = true;
+			play.pending_plays++;
+			if (day[0]) {
+				snprintf(play.day, sizeof(play.day), "%s", day);
+			}
 			library_note_play(play.file);
 		}
 	}
 
 	bool listenbrainz = listenbrainz_active();
-	if (!listenbrainz) {
-		return;
-	}
 	playcount_play_t now = {
 		.generation = play.generation,
 		.playing = live && playing,
@@ -171,6 +215,7 @@ static void tick_cb(lv_timer_t *timer) {
 		.title = live ? play.title : "",
 		.album = live ? play.album : "",
 	};
+	pthread_mutex_unlock(&play_lock);
 	if (listenbrainz) {
 		listenbrainz_note_play(&now);
 	}

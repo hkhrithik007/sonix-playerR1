@@ -37,6 +37,9 @@ typedef struct {
 // Starts the once-a-second timer. GUI thread, after lv_init() and the audio.
 void playcount_init(void);
 
+// Flushes any pending listening stats to the database before storage teardown.
+void playcount_flush(void);
+
 // ListenBrainz's rule for a play that counts: a track of at least 30 seconds,
 // listened to for half its length or for four minutes, whichever comes first.
 // `listened` is time actually played, in seconds.

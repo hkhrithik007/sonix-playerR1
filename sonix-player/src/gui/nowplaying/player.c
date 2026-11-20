@@ -5804,6 +5804,9 @@ void player_init(gui_config_t *cfg) {
 	progress_slider = lv_slider_create(player_menu);
 	lv_obj_set_width(progress_slider, lv_pct(100));
 	lv_obj_set_height(progress_slider, PROGRESS_TRACK_HEIGHT);
+	// On the R1 this expands the normal hit band from 24 to 42 pixels,
+	// approximately 1.8 times its area, while keeping the drawn bar and knob.
+	lv_obj_set_ext_click_area(progress_slider, 16);
 	lv_slider_set_range(progress_slider, 0, 1000);
 	// 2.0: the bar sits in a band of SX_NP_SEEK_BAND_H, the track in its
 	// middle; the band above and below it is the slider's own margin, and a

@@ -1,5 +1,6 @@
 #include "gui.h"
 #include "src/gui/shell/lowbattery.h"
+#include "src/gui/library/statspage.h"
 
 #include <pthread.h>
 #include <stdint.h>
@@ -738,6 +739,8 @@ bool gui_init(gui_config_t *cfg, bool split) {
 	lv_obj_set_scrollbar_mode(lv_layer_top(), LV_SCROLLBAR_MODE_OFF);
 
 	main_menu_screen = lv_obj_create(NULL);
+    statspage_screen=lv_obj_create(NULL);
+    statslist_screen=lv_obj_create(NULL);
 	music_screen = lv_obj_create(NULL);
 	player_screen = lv_obj_create(lv_layer_top()); // a sheet, not a page: see player.h
 	browser_screen = lv_obj_create(NULL);
@@ -809,6 +812,7 @@ bool gui_init(gui_config_t *cfg, bool split) {
 	corners_init(cfg);
 
 	main_menu_init(cfg);
+    statspage_init(cfg);
 
 	// The first frame is the home screen and the status bar, and that is all
 	// built by now: the hundred-odd pages below (some six thousand objects)
@@ -940,6 +944,8 @@ static void build_rest(gui_config_t *cfg, bool final) {
 		radiolist_screen,
 		radiosearch_screen,
 		morepage_screen,
+		statspage_screen,
+		statslist_screen,
 	};
 	for (size_t i = 0; i < sizeof(player_swipe_screens) / sizeof(player_swipe_screens[0]); i++) {
 		player_sheet_attach_drag(player_swipe_screens[i], true);
@@ -950,7 +956,7 @@ static void build_rest(gui_config_t *cfg, bool final) {
 	// exits are their own buttons -- and the handler itself skips the main
 	// menu.
 	lv_obj_t *const back_swipe_screens[] = {
-		main_menu_screen, music_screen, browser_screen, settings_screen, devoptions_screen, processespage_screen, musicsettings_screen, powersettings_screen, appearance_screen, language_screen, medialist_screen, medialist_tracks_screen, medialist_albums_screen, audiobooks_screen, audiobooksettings_screen, queue_screen, chapters_screen, details_screen, audiobookcontrols_screen, wireless_screen, wifisettings_screen, btsettings_screen, btaudio_screen, airpodspage_screen, airplay_screen, streaming_screen, radiopage_screen, radiolist_screen, radiosearch_screen, dlna_screen, sonixlink_screen, morepage_screen, gearboypage_screen,
+		main_menu_screen, statspage_screen, statslist_screen, music_screen, browser_screen, settings_screen, devoptions_screen, processespage_screen, musicsettings_screen, powersettings_screen, appearance_screen, language_screen, medialist_screen, medialist_tracks_screen, medialist_albums_screen, audiobooks_screen, audiobooksettings_screen, queue_screen, chapters_screen, details_screen, audiobookcontrols_screen, wireless_screen, wifisettings_screen, btsettings_screen, btaudio_screen, airpodspage_screen, airplay_screen, streaming_screen, radiopage_screen, radiolist_screen, radiosearch_screen, dlna_screen, sonixlink_screen, morepage_screen, gearboypage_screen,
 	};
 	for (size_t i = 0; i < sizeof(back_swipe_screens) / sizeof(back_swipe_screens[0]); i++) {
 		switcher_attach_back_gesture(back_swipe_screens[i]);
