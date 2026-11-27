@@ -350,6 +350,7 @@ typedef enum {
 							   // filed the way a record shop files it. All
 							   // tracks: by the track's artist, then record
 							   // by name, then disc order
+	LIBRARY_ORDER_ARTIST_DESC, // descending artist groups, album titles still A-Z
 } library_order_t;
 int library_for_each_ordered(library_list_t kind, library_filter_t filter, const char *value, library_order_t order, library_row_cb cb, void *user);
 

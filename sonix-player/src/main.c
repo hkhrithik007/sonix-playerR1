@@ -1270,6 +1270,7 @@ static bool host_rotated;
 bool display_rotation_supported(void) { return false; }
 bool display_get_rotated(void) { return host_rotated; }
 void display_set_rotated(bool rotated) { host_rotated = rotated; }
+void display_set_visualiser_presentation(bool enabled) { (void)enabled; }
 
 // The touch panel on the simulator is the mouse inside the SDL window: there
 // is no evdev node to hand over, and nothing to switch off.
@@ -1697,6 +1698,12 @@ static void free_shadow_page_cb(void *unused) {
 	}
 	free(shadow_page);
 	shadow_page = NULL;
+}
+
+void display_set_visualiser_presentation(bool enabled) {
+	if (fb_display) {
+		fb_set_scanout_sync(enabled);
+	}
 }
 
 bool display_rotation_supported(void) { return fb_display != NULL; }
@@ -2655,6 +2662,7 @@ int main(int argc, char **argv) {
 	// Stop new module work before ending GUI service. Existing detached work
 	// may finish/dispose privately; process exit is not a proven bounded join.
 	gui_shutdown_completions();
+	display_set_visualiser_presentation(false);
 	playcount_flush();
 	library_prepare_close();
 	playhistory_shutdown();
