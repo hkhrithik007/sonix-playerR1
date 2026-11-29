@@ -160,6 +160,8 @@ bool audiobookdb_is_folder_book(const char *book);
 // is shown under. Returns how many were delivered; 0 for a single-file book.
 typedef bool (*audiobook_part_cb)(const char *path, const char *title, void *user);
 int audiobookdb_parts_for_each(const char *book, audiobook_part_cb cb, void *user);
+// Reads the next indexed part and advances index. Start with -1.
+bool audiobookdb_next_part(const char *book, int *index, char *out, size_t size);
 
 // Stamps a book as listened right now.
 void audiobookdb_touch(const char *path);

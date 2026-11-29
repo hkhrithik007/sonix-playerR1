@@ -106,6 +106,8 @@ static uint32_t since(uint32_t mark, uint32_t now) {
 // a brightness write that lands mid-reinit can be swallowed, leaving the screen
 // dark. A short settle makes the wake reliable.
 #define SCREEN_ON_SETTLE_US 60000 // 60ms
+// Allow the panel to transfer the queued frame after the framebuffer flush.
+#define WAKE_SCANOUT_SETTLE_US 50000
 
 // Bluetooth. A firmware whose /etc/init.d/S80_bt_init has not been replaced
 // still powers the chip up at every boot -- rfkill on, patchram, bluetoothd,
@@ -147,6 +149,7 @@ static bool g_usb_present_last;    // cable state on the previous tick, to spot 
 static bool g_usb_present_known;   // false until the cable has been read at least once
 
 
+static bool g_backlight_power_available;
 static long g_hw_brightness = -1;	   // last brightness value actually written to sysfs
 static uint32_t g_last_playing_ms;	   // last tick audio was PLAYING (suspend clock)
 static uint32_t g_ignore_button_until; // tick until which power presses are absorbed
@@ -184,19 +187,26 @@ static void write_long_to_file(const char *path, long value) {
 
 static long brightness_max(void) { return g_max_brightness > 0 ? g_max_brightness : BRIGHTNESS_MAX_DEFAULT; }
 
-// Write a backlight level to sysfs, clamped to [BRIGHTNESS_MIN, max]. No-op on
-// the host build (no brightness path), but still tracks the value.
+// Zero is used during blanking. The user-facing setting still starts at one.
 static void backlight_write(long value) {
 	long max = brightness_max();
 	if (value > max) {
 		value = max;
 	}
-	if (value < BRIGHTNESS_MIN) {
-		value = BRIGHTNESS_MIN;
+	if (value < 0) {
+		value = 0;
 	}
 	g_hw_brightness = value;
 	if (g_cfg.brightness_path) {
 		write_long_to_file(g_cfg.brightness_path, value);
+	}
+}
+
+// The backlight power state is independent of the framebuffer's blank state.
+// Keep both it and PWM off so unblank cannot relight the panel on its own.
+static void backlight_power(bool on) {
+	if (g_backlight_power_available) {
+		write_long_to_file(g_cfg.backlight_power_path, on ? FB_BLANK_UNBLANK : FB_BLANK_POWERDOWN);
 	}
 }
 
@@ -1542,7 +1552,10 @@ void power_screen_off(void) {
 	power_set_double_tap_wake(g_double_tap_wake);
 
 	set_indevs_enabled(false); // no touch events into LVGL while the panel is down
-	fade_to(BRIGHTNESS_MIN);   // smooth dim down
+	fade_to(0);
+	backlight_power(false);
+	// Use the driver's default page-flip mode while the panel is restarting.
+	display_set_scanout_sync(false);
 	screen_power(false);
 
 	// With the panel dark, draw what the next wake should open on straight
@@ -1717,12 +1730,15 @@ void power_screen_on(void) {
 	lv_refr_now(g_disp);
 	display_wake_end(g_disp);
 
-	// The panel came back at its pre-blank (dim) level, and the backlight driver
-	// may not have restored the configured brightness on unblank. Forcing the
-	// tracked value to MIN and fading up guarantees every ramp step is written
-	// to sysfs after the unblank and settle, so the backlight reliably returns.
-	g_hw_brightness = BRIGHTNESS_MIN;
+	// A completed LVGL flush can still leave the LCD transferring the first
+	// frame. Keep the backlight dark through that transfer.
+	if (g_cfg.blank_path) {
+		usleep(WAKE_SCANOUT_SETTLE_US);
+	}
+	backlight_write(0);
+	backlight_power(true);
 	fade_up_quickly(g_cfg.brightness);
+	display_set_scanout_sync(true);
 	lv_display_trigger_activity(g_disp);
 
 	led_set_standby(false);
@@ -2005,8 +2021,11 @@ void power_init(const power_config_t *cfg, lv_display_t *disp) {
 		long cur = g_cfg.brightness_path ? read_long_from_file(g_cfg.brightness_path) : -1;
 		g_cfg.brightness = cur >= BRIGHTNESS_ON_FLOOR ? cur : brightness_max();
 	}
-	screen_power(true); // make sure the panel is unblanked (in case a prior run left it off)
+	g_backlight_power_available = g_cfg.backlight_power_path && access(g_cfg.backlight_power_path, W_OK) == 0;
+	screen_power(true); // make sure a prior run did not leave the panel off
 	backlight_write(g_cfg.brightness);
+	backlight_power(true);
+	display_set_scanout_sync(true);
 
 
 	uint32_t now = lv_tick_get();

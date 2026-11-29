@@ -8,6 +8,7 @@
 // Dates are local YYYY-MM-DD. An empty date preserves undated time for All.
 #define LISTENING_STATS_TOP 50
 #define LISTENING_STATS_BUCKETS 31
+#define LISTENING_STATS_YEAR_DAYS 366
 typedef enum { STATS_WEEK, STATS_MONTH, STATS_YEAR, STATS_ALL } stats_period_t;
 typedef enum { STATS_ARTISTS, STATS_ALBUMS, STATS_TRACKS, STATS_KINDS } stats_kind_t;
 typedef struct {
@@ -25,6 +26,10 @@ typedef struct {
 	int bucket_count;
 	char bucket_keys[LISTENING_STATS_BUCKETS][11];
 	double daily_seconds[LISTENING_STATS_BUCKETS];
+	int year_day_count;
+	int year_first_weekday; // Sunday = 0
+	int year_month_start[12];
+	long long year_daily_plays[LISTENING_STATS_YEAR_DAYS];
 	int counts[STATS_KINDS];
 	stats_rank_t ranks[STATS_KINDS][LISTENING_STATS_TOP];
 } listening_stats_t;

@@ -1,8 +1,9 @@
 #include <assert.h>
 #include <math.h>
 #include <time.h>
+static time_t frozen_time = 1795176000;
 static time_t test_now(time_t *out) {
-	time_t t = 1795176000;
+	time_t t = frozen_time;
 	if (out)
 		*out = t;
 	return t;
@@ -12,6 +13,7 @@ static time_t test_now(time_t *out) {
 #undef time
 #include "src/gui/shell/main_menu.h"
 #include "src/gui/shell/morepage.h"
+#include "src/system/device/power.h"
 static int test_stage;
 static char test_paths[4][512];
 static char test_db[1024];
@@ -34,6 +36,13 @@ static void check_period(stats_period_t p, double seconds, long long plays, int 
 		assert(!strcmp(s->from, "2026-11-16") && !strcmp(s->until, "2026-11-23"));
 		assert(s->counts[STATS_ALBUMS] == 2);
 		assert(strcmp(s->ranks[STATS_ALBUMS][0].value, s->ranks[STATS_ALBUMS][1].value));
+	}
+	if (p == STATS_YEAR) {
+		assert(s->year_day_count == 365 && s->year_first_weekday == 4);
+		assert(s->year_month_start[10] == 304);
+		assert(s->year_daily_plays[9] == 5 && s->year_daily_plays[304] == 4);
+		assert(s->year_daily_plays[321] == 3 && s->year_daily_plays[323] == 2);
+		assert(s->year_daily_plays[10] == 0);
 	}
 	free(s);
 }
@@ -115,12 +124,12 @@ static void test_tick(lv_timer_t *timer) {
 		bind_row(10, STATS_ARTISTS, 0, bodies[0], section_rows[0]);
 		assert(!rows[10].waiting && rows[10].cache == cached && art_cache[cached].art.pixels == pixels);
 		assert(art_cache[cached].refs == refs + 1);
-		assert(lv_obj_get_style_image_opa(rows[10].image, 0) == LV_OPA_TRANSP);
+		assert(lv_obj_get_style_image_opa(rows[10].image, 0) == LV_OPA_COVER);
+		assert(!lv_anim_get(rows[10].image, art_opacity));
 		release_row(10);
 		lv_obj_set_hidden(rows[10].box, true);
 		assert(art_cache[cached].refs == refs && art_cache[cached].art.pixels == pixels);
-		puts("PASS: shared decoded cover cache, immediate reuse, pinned references and fade from zero "
-		     "opacity");
+		puts("PASS: shared decoded cover cache, immediate reuse and pinned references");
 		lv_obj_update_layout(statspage_screen);
 		assert(lv_obj_is_hidden(note));
 		char formatted[32];
@@ -153,14 +162,25 @@ static void test_tick(lv_timer_t *timer) {
 		for (int i = 2; i < LISTENING_STATS_TOP; i++)
 			data->ranks[STATS_ALBUMS][i] = data->ranks[STATS_ALBUMS][0];
 		paint();
+		lv_obj_scroll_to_y(bodies[1], 2 * ROW_PITCH - 1, LV_ANIM_OFF);
+		stats_row_t *retained = &rows[2];
+		const void *retained_art = lv_image_get_src(retained->image);
+		assert(retained->index == 2 && retained_art && retained->cache >= 0);
+		lv_obj_scroll_to_y(bodies[1], 2 * ROW_PITCH + 1, LV_ANIM_OFF);
+		assert(retained->index == 2 && lv_image_get_src(retained->image) == retained_art);
+		assert(lv_obj_get_style_image_opa(retained->image, 0) == LV_OPA_COVER);
+		assert(!retained->waiting && !lv_anim_get(retained->image, art_opacity));
+		assert(rows[0].index == STATS_ROWS);
 		lv_obj_scroll_to_y(bodies[1], 2000, LV_ANIM_OFF);
-		paint_rows();
 		assert(rows[0].index > 10);
+		puts("PASS: moving the ranked window preserves artwork for overlapping rows");
 		period = STATS_ALL;
 		request();
 		break;
 	case 3:
 		assert(data && data->period == STATS_ALL && data->plays == 16);
+		assert(lv_obj_is_hidden(chart_card));
+		assert(lv_obj_get_y(section_titles[0]) == 118 + SECTION_GAP);
 		switch_screen(main_menu_screen);
 		puts("SHOT home");
 		break;
@@ -279,15 +299,71 @@ static void test_tick(lv_timer_t *timer) {
 		assert(data && data->period == STATS_MONTH && !changing_period);
 		assert(lv_obj_get_scrollbar_mode(bodies[0]) == LV_SCROLLBAR_MODE_AUTO &&
 		       lv_obj_get_scroll_y(bodies[0]) == 0);
-		lv_obj_send_event(period_buttons[0][STATS_YEAR], LV_EVENT_CLICKED, NULL);
+		assert(!lv_obj_is_hidden(chart) && lv_obj_is_hidden(year_scroll));
+		puts("SHOT stats-month");
 		break;
 	case 17:
+		lv_obj_send_event(period_buttons[0][STATS_YEAR], LV_EVENT_CLICKED, NULL);
+		break;
+	case 18: {
 		assert(data && data->period == STATS_YEAR && !changing_period);
 		assert(lv_obj_get_scrollbar_mode(bodies[0]) == LV_SCROLLBAR_MODE_AUTO &&
 		       lv_obj_get_scroll_y(bodies[0]) == 0);
+		assert(lv_obj_is_hidden(chart) && !lv_obj_is_hidden(year_scroll));
+		assert(lv_obj_get_scroll_dir(year_scroll) == LV_DIR_HOR);
+		assert(year_today() == 323);
+		assert(lv_obj_get_scroll_x(year_scroll) > 0);
+		lv_area_t grid, viewport;
+		lv_obj_get_coords(year_grid, &grid);
+		lv_obj_get_coords(year_scroll, &viewport);
+		int x = grid.x1 + (data->year_first_weekday + year_today()) / 7 * YEAR_CELL_PITCH;
+		assert(x >= viewport.x1 && x + YEAR_CELL_SIZE - 1 <= viewport.x2);
+		assert(x + YEAR_CELL_PITCH == viewport.x2 + 1);
+		assert(lv_obj_get_scroll_y(bodies[0]) == 0);
+		listening_stats_t *leap = calloc(1, sizeof(*leap));
+		assert(leap);
+		library_stats_read(STATS_YEAR, date(2024, 2, 29), leap);
+		assert(leap->year_day_count == 366 && leap->year_month_start[2] == 60);
+		free(leap);
+		// Populate the screenshot with several intensity levels.
+		for (int i = 0; i < data->year_day_count; i++) {
+			if (data->year_daily_plays[i] == 0 && i % 5 < 3)
+				data->year_daily_plays[i] = (i * 13) % 19;
+		}
+		lv_obj_invalidate(year_grid);
+		lv_obj_invalidate(year_legend);
+		puts("SHOT stats-year");
+		break;
+	}
+	case 19: {
+		lv_area_t grid;
+		lv_obj_get_coords(year_grid, &grid);
+		int slot = data->year_first_weekday + year_today();
+		int x = grid.x1 + slot / 7 * YEAR_CELL_PITCH + YEAR_CELL_SIZE / 2;
+		int y = grid.y1 + YEAR_GRID_TOP + slot % 7 * YEAR_CELL_PITCH;
+		int w, h;
+		const uint16_t *frame = display_capture_frame(&w, &h);
+		assert(frame && x >= 0 && x < w && y >= 0 && y + 1 < h);
+		assert(frame[y * w + x] == 0xffff && frame[(y + 1) * w + x] != 0xffff);
+		lv_obj_scroll_to_x(year_scroll, 0, LV_ANIM_OFF);
+		paint();
+		assert(lv_obj_get_scroll_x(year_scroll) == 0);
+		frozen_time = date(2026, 1, 1);
+		year_focus_pending = true;
+		paint();
+		lv_area_t viewport;
+		lv_obj_get_coords(year_grid, &grid);
+		lv_obj_get_coords(year_scroll, &viewport);
+		assert(year_today() == 0 && lv_obj_get_scroll_x(year_scroll) == 0);
+		assert(grid.x1 + YEAR_CELL_PITCH == viewport.x2 + 1);
+		lv_obj_scroll_to_x(year_scroll, YEAR_CELL_PITCH, LV_ANIM_OFF);
+		assert(lv_obj_get_scroll_x(year_scroll) == YEAR_CELL_PITCH);
+		frozen_time = date(2026, 11, 20);
+		puts("PASS: Year aligns today's week to the right, draws a one-pixel outline, and respects scrolling");
 		lv_obj_send_event(period_buttons[0][STATS_WEEK], LV_EVENT_CLICKED, NULL);
 		break;
-	case 18:
+	}
+	case 20:
 		assert(data && data->period == STATS_WEEK && !changing_period);
 		assert(lv_obj_get_scrollbar_mode(bodies[0]) == LV_SCROLLBAR_MODE_AUTO &&
 		       lv_obj_get_scroll_y(bodies[0]) == 0);

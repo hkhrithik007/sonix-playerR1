@@ -168,6 +168,10 @@ void library_set_artist_albums_by_year(bool on);
 bool library_join_albums(void);
 void library_set_join_albums(bool on);
 
+// Off by default. Groups by album title and year across folders.
+bool library_merge_albums_by_name(void);
+void library_set_merge_albums_by_name(bool on);
+
 // Files the index again under the settings above, on the scan thread, without
 // reading the card: the artist and genre lists and the album keys are worked
 // out anew from the tags already indexed. The listener hears REORGANIZING
@@ -638,6 +642,10 @@ bool library_index_stale(const library_index_t *ix);
 // beside the list. False when they cannot be trusted to describe this list --
 // then the list simply has no strip.
 bool library_index_buckets(const library_index_t *ix, int counts[LIBRARY_INDEX_BUCKETS]);
+
+// First logical row for each letter in this handle's actual order; -1 if absent.
+// Artist-sorted album lists use artist initials rather than album initials.
+bool library_index_bucket_rows(const library_index_t *ix, int rows[LIBRARY_INDEX_BUCKETS]);
 
 // Reads `count` rows from `offset`, in the handle's order, one callback each.
 // Returns how many were delivered: fewer than asked means the end of the list,

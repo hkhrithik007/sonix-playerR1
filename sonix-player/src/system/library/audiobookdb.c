@@ -532,6 +532,25 @@ int audiobookdb_parts_for_each(const char *book, audiobook_part_cb cb, void *use
 	return delivered;
 }
 
+bool audiobookdb_next_part(const char *book, int *index, char *out, size_t size) {
+	pthread_mutex_lock(&db_lock);
+	sqlite3_stmt *stmt = NULL;
+	bool found = false;
+	if (db && sqlite3_prepare_v2(db, "SELECT idx,path FROM AUDIOBOOK_PARTS WHERE book=?1 AND idx>?2 ORDER BY idx LIMIT 1",
+								 -1, &stmt, NULL) == SQLITE_OK) {
+		sqlite3_bind_text(stmt, 1, book, -1, SQLITE_TRANSIENT);
+		sqlite3_bind_int(stmt, 2, *index);
+		if (sqlite3_step(stmt) == SQLITE_ROW) {
+			*index = sqlite3_column_int(stmt, 0);
+			const char *path = (const char *)sqlite3_column_text(stmt, 1);
+			found = path && snprintf(out, size, "%s", path) < (int)size;
+		}
+	}
+	sqlite3_finalize(stmt);
+	pthread_mutex_unlock(&db_lock);
+	return found;
+}
+
 // ---------------------------------------------------------------------------
 // Where the listener got to
 // ---------------------------------------------------------------------------

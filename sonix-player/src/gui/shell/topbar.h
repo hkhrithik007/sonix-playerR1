@@ -42,6 +42,9 @@ void topbar_set_library_check(topbar_library_t state);
 // than the one recorded changes nothing.
 void topbar_tint_on_screen(lv_obj_t *screen, bool on, lv_color_t bg, lv_color_t ink);
 
+// In SimpleDark, extend a visible page title bar through the status area.
+void topbar_title_background(lv_obj_t *screen, bool visible, lv_color_t bg);
+
 // Which page is being shown, so the tint above follows it. Called as each page
 // is loaded.
 void topbar_page_shown(lv_obj_t *screen);

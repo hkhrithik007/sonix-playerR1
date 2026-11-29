@@ -505,6 +505,10 @@ bool screensaver_prepare(void) {
 	bool waking = power_screen_is_on();
 
 	if (screensaver_is_visible()) {
+		// A dismissal interrupted by screen-off must not uncover the
+		// previous screen as the animation clock catches up on wake.
+		lv_anim_delete(saver, anim_y_cb);
+		lv_obj_set_y(saver, 0);
 		collect_next();
 		if (waking) {
 			promote_next();

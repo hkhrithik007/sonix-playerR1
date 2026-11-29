@@ -43,7 +43,7 @@ static lv_obj_t *screen;
 static lv_obj_t *image;
 static lv_obj_t *close_button;
 static lv_obj_t *settings_button;
-static lv_obj_t *settings_veil;
+static lv_obj_t *settings_screen;
 static lv_timer_t *timer;
 static lv_image_dsc_t picture;
 static uint16_t *pixels;
@@ -270,7 +270,7 @@ static void advance_motion(float elapsed) {
 	if (style == VISUALISER_PULSE_LINES) {
 		for (unsigned band = 0; band < PULSE_BANDS; band++) {
 			float energy = fminf(pulse_target[band] * response, 1);
-			pulse_level[band] = follow(pulse_level[band], energy, elapsed, 38, 105 + band * 3);
+			pulse_level[band] = follow(pulse_level[band], energy, elapsed, 8, 105 + band * 3);
 		}
 	}
 	bass = follow(bass, fminf(target_bass * response, 1), elapsed, 60, 145);
@@ -759,20 +759,25 @@ static void close_cb(lv_event_t *e) {
 	back_btn_cb(NULL);
 }
 
-static void hide_settings(void) {
-	lv_obj_set_hidden(settings_veil, true);
+static void release_picture(void) {
+	lv_image_set_src(image, NULL);
+	free(pixels);
+	pixels = NULL;
+}
+
+static void settings_unloaded(lv_event_t *e) {
+	(void)e;
 	if (settings_dirty && config_save()) {
 		settings_dirty = false;
+	}
+	if (lv_screen_active() != screen) {
+		release_picture();
 	}
 }
 
 static void settings_cb(lv_event_t *e) {
-	if (lv_event_get_target(e) == settings_veil || !lv_obj_is_hidden(settings_veil)) {
-		hide_settings();
-	} else {
-		lv_obj_set_hidden(settings_veil, false);
-	}
-	reveal_controls();
+	(void)e;
+	switch_screen(settings_screen);
 }
 
 static void layer_changed(lv_event_t *e) {
@@ -835,6 +840,9 @@ static void style_refresh(void) {
 }
 
 static void style_clicked(lv_event_t *e) {
+	if (switcher_back_drag_active()) {
+		return;
+	}
 	visualiser_style_t selected = (visualiser_style_t)(intptr_t)lv_event_get_user_data(e);
 	if (selected == style) {
 		return;
@@ -848,36 +856,24 @@ static void style_clicked(lv_event_t *e) {
 	style_refresh();
 }
 
-static void build_settings(void) {
-	settings_veil = lv_obj_create(screen);
-	lv_obj_remove_style_all(settings_veil);
-	lv_obj_set_size(settings_veil, lv_pct(100), lv_pct(100));
-	lv_obj_set_style_bg_color(settings_veil, lv_color_black(), 0);
-	lv_obj_set_style_bg_opa(settings_veil, LV_OPA_30, 0);
-	lv_obj_set_scrollable(settings_veil, false);
-	lv_obj_add_event_cb(settings_veil, settings_cb, LV_EVENT_CLICKED, NULL);
-
-	lv_obj_t *panel = lv_obj_create(settings_veil);
-	lv_obj_add_style(panel, &theme_style_panel, 0);
-	lv_obj_set_size(panel, lv_pct(90), lv_pct(76));
-	lv_obj_set_style_max_width(panel, 440, 0);
-	lv_obj_center(panel);
-	lv_obj_set_style_radius(panel, 16, 0);
-	lv_obj_set_style_border_width(panel, 0, 0);
-	lv_obj_set_style_pad_all(panel, 12, 0);
-	lv_obj_set_style_pad_row(panel, 6, 0);
-	lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
+static void build_settings(gui_config_t *cfg) {
+	settings_screen = lv_obj_create(NULL);
+	lv_obj_t *panel = settingsrow_page(settings_screen, cfg, "visualiser_settings");
+	settingsrow_title_corner_slots(settingsrow_page_title(settings_screen), cfg, 0);
 	lv_obj_set_scroll_dir(panel, LV_DIR_VER);
+	switcher_attach_back_gesture(settings_screen);
+	lv_obj_add_event_cb(settings_screen, settings_unloaded, LV_EVENT_SCREEN_UNLOADED, NULL);
 
-	lv_obj_t *title = lv_label_create(panel);
-	lv_label_set_text(title, tr("settings"));
-	lv_obj_add_style(title, &theme_style_text, 0);
-	lv_obj_set_style_text_font(title, &font_ui_28, 0);
 	lv_obj_t *pills;
-	settingsrow_pills(panel, "Visualiser style", &pills);
-	style_pills[VISUALISER_RIBBONS] = settingsrow_pill(pills, "Ribbons", VISUALISER_RIBBONS, style_clicked);
-	style_pills[VISUALISER_PULSE_LINES] =
-		settingsrow_pill(pills, "Pulse lines", VISUALISER_PULSE_LINES, style_clicked);
+	settingsrow_pills(panel, "visualiser_style", &pills);
+	lv_obj_set_flex_flow(pills, LV_FLEX_FLOW_ROW);
+	style_pills[VISUALISER_RIBBONS] = settingsrow_pill(pills, "visualiser_ribbons", VISUALISER_RIBBONS, style_clicked);
+	style_pills[VISUALISER_PULSE_LINES] = settingsrow_pill(pills, "visualiser_lines", VISUALISER_PULSE_LINES, style_clicked);
+	for (int i = 0; i < VISUALISER_STYLE_COUNT; i++) {
+		lv_obj_set_flex_grow(style_pills[i], 1);
+		lv_obj_set_height(style_pills[i], 68);
+		lv_obj_set_style_pad_hor(style_pills[i], 8, 0);
+	}
 	style = config_get_int("visualiser", "style", VISUALISER_RIBBONS) == VISUALISER_PULSE_LINES
 				? VISUALISER_PULSE_LINES : VISUALISER_RIBBONS;
 
@@ -896,7 +892,6 @@ static void build_settings(void) {
 	theme_register_refresh(style_refresh);
 	add_tuning_slider(panel, &motion_speed);
 	add_tuning_slider(panel, &music_response);
-	lv_obj_set_hidden(settings_veil, true);
 }
 
 static void frame_cb(lv_timer_t *t) {
@@ -911,7 +906,8 @@ static void frame_cb(lv_timer_t *t) {
 	if (!elapsed || elapsed > FRAME_MS * 2) {
 		elapsed = FRAME_MS;
 	}
-	read_levels(now);
+	// Account for the next display refresh when selecting audible PCM.
+	read_levels(now + LV_DEF_REFR_PERIOD);
 	advance_motion(elapsed);
 	if (style == VISUALISER_PULSE_LINES) {
 		draw_pulse_lines();
@@ -929,9 +925,6 @@ static void frame_cb(lv_timer_t *t) {
 	lv_obj_invalidate(image);
 
 	uint32_t controls_elapsed = lv_tick_elaps(controls_at);
-	if (!lv_obj_is_hidden(settings_veil)) {
-		return;
-	}
 	if (controls_elapsed >= CONTROLS_MS + CONTROLS_FADE_MS) {
 		if (!lv_obj_is_hidden(close_button)) {
 			set_controls_opacity(LV_OPA_TRANSP);
@@ -942,12 +935,19 @@ static void frame_cb(lv_timer_t *t) {
 	}
 }
 
+static bool prepare_picture(void);
+
 static void screen_loaded(lv_event_t *e) {
 	(void)e;
 	power_hold_screen_for_view(true);
 	display_set_visualiser_presentation(true);
 	topbar_set_hidden(true);
 	reveal_controls();
+	if (!pixels && !prepare_picture()) {
+		return;
+	}
+	power_hold_screen_for_visualiser(true);
+	display_set_visualiser_presentation(true);
 	visualiser_audio_frame_t old;
 	uint32_t now = visualiser_audio_now_ms();
 	frame_at = now - FRAME_MS;
@@ -965,9 +965,9 @@ static void screen_unloaded(lv_event_t *e) {
 	display_set_visualiser_presentation(false);
 	visualiser_audio_set_active(false);
 	lv_timer_pause(timer);
-	lv_image_set_src(image, NULL);
-	free(pixels);
-	pixels = NULL;
+	if (lv_screen_active() != settings_screen) {
+		release_picture();
+	}
 	back_btn_hide_on_screen(screen, false);
 }
 
@@ -1006,7 +1006,9 @@ static void build(gui_config_t *cfg) {
 	lv_obj_set_clickable(image, false);
 	lv_image_set_inner_align(image, LV_IMAGE_ALIGN_STRETCH);
 
-	build_settings();
+	width = cfg->screen_width / 2;
+	height = cfg->screen_height / 2;
+	build_settings(cfg);
 	close_button = build_button(LV_ALIGN_TOP_LEFT, cfg->padding, &icon_close, close_cb);
 	settings_button = build_button(LV_ALIGN_TOP_RIGHT, cfg->padding, &icon_music_settings, settings_cb);
 
@@ -1019,21 +1021,11 @@ static void build(gui_config_t *cfg) {
 	init_pulse_ridges();
 }
 
-void visualiser_open(gui_config_t *cfg) {
-	if (!screen) {
-		build(cfg);
-	}
-	if (lv_screen_active() == screen) {
-		return;
-	}
-
-	// Keep the software framebuffer small on the R1. LVGL scales the finished
-	// pixels to the panel in a single opaque image.
-	width = cfg->screen_width / 2;
-	height = cfg->screen_height / 2;
+static bool prepare_picture(void) {
+	// LVGL scales the small software framebuffer to the panel.
 	pixels = calloc((size_t)width * height, sizeof(*pixels));
 	if (!pixels) {
-		return;
+		return false;
 	}
 	picture = (lv_image_dsc_t){
 		.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
@@ -1058,6 +1050,16 @@ void visualiser_open(gui_config_t *cfg) {
 	beat = pulse = bass_floor = previous_low = spark_budget = 0;
 	beat_cooldown = silent_frames = next_spark = 0;
 	memset(sparks, 0, sizeof(sparks));
+	return true;
+}
+
+void visualiser_open(gui_config_t *cfg) {
+	if (!screen) {
+		build(cfg);
+	}
+	if (lv_screen_active() == screen || (!pixels && !prepare_picture())) {
+		return;
+	}
 	player_sheet_close(false);
 	back_btn_hide_on_screen(screen, true);
 	switch_screen(screen);

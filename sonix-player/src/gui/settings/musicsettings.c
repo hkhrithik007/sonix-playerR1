@@ -1443,6 +1443,7 @@ static lv_obj_t *split_genres_switch, *split_genres_pills;
 static lv_obj_t *unsplit_row;
 static lv_obj_t *split_album_artists_row, *split_album_artists_switch;
 static lv_obj_t *join_albums_switch;
+static lv_obj_t *merge_albums_switch;
 
 typedef struct {
 	const char *text;
@@ -1491,6 +1492,7 @@ static void organize_refresh(void) {
 		settingsrow_pill_active(split_genre_pill[i], (g & SPLIT_GENRE_PILLS[i].bit) != 0);
 	}
 	lv_obj_set_state(join_albums_switch, LV_STATE_CHECKED, library_join_albums());
+	lv_obj_set_state(merge_albums_switch, LV_STATE_CHECKED, library_merge_albums_by_name());
 }
 
 static void split_artists_cb(lv_event_t *e) {
@@ -1533,6 +1535,11 @@ static void genre_pill_cb(lv_event_t *e) {
 
 static void join_albums_cb(lv_event_t *e) {
 	library_set_join_albums(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+	organize_touched();
+}
+
+static void merge_albums_cb(lv_event_t *e) {
+	library_set_merge_albums_by_name(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 	organize_touched();
 }
 
@@ -1599,6 +1606,8 @@ static void build_scan_page(gui_config_t *cfg) {
 
 	settingsrow_toggle(container, "musicsettings_join_albums", &join_albums_switch, join_albums_cb);
 	option_note(container, "musicsettings_join_albums_note");
+	settingsrow_toggle(container, "musicsettings_merge_albums_by_name", &merge_albums_switch, merge_albums_cb);
+	option_note(container, "musicsettings_merge_albums_by_name_note");
 
 	organize_refresh();
 	lv_obj_add_event_cb(scan_screen, scan_page_loading_cb, LV_EVENT_SCREEN_LOAD_START, NULL);
@@ -1833,6 +1842,13 @@ static void build_library_page(gui_config_t *cfg) {
 // wears, whose name it shows, and whether the player starts on it.
 // ---------------------------------------------------------------------------
 
+static void lyrics_strip_v1_cb(lv_event_t *e) {
+	lv_obj_t *toggle = lv_event_get_target(e);
+	config_set_bool("player", "lyrics_strip_v1", lv_obj_has_state(toggle, LV_STATE_CHECKED));
+	config_save();
+	player_lyrics_refresh_text();
+}
+
 static void build_nowplaying_page(gui_config_t *cfg) {
 	nowplaying_screen = lv_obj_create(NULL);
 	lv_obj_t *container = settingsrow_page(nowplaying_screen, cfg, "musicsettings_now_playing");
@@ -1853,6 +1869,10 @@ static void build_nowplaying_page(gui_config_t *cfg) {
 	if (metadata_track_artist()) {
 		lv_obj_add_state(track_artist_switch, LV_STATE_CHECKED);
 	}
+
+	lv_obj_t *lyrics_strip_v1_switch;
+	settingsrow_toggle(container, "musicsettings_lyrics_strip_v1", &lyrics_strip_v1_switch, lyrics_strip_v1_cb);
+	lv_obj_set_state(lyrics_strip_v1_switch, LV_STATE_CHECKED, config_get_bool("player", "lyrics_strip_v1", false));
 
 	// Whether a start with a remembered track lands on the now-playing page
 	// rather than on the home screen. Read once, at startup (main.c).

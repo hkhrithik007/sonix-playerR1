@@ -31,6 +31,9 @@ void player_refresh_artist(void);
 // brings their page in when it is the file playing.
 void player_lyrics_reload(const char *path);
 
+// Reapplies the lyric display preference to the loaded lines.
+void player_lyrics_refresh_text(void);
+
 // The "4/12" under the progress bar: the place in the queue as the screen shows
 // it (the deal's order under shuffle) and the length. False, with both zero,
 // where the screen shows nothing -- one track, a book, DLNA, a stream.
@@ -134,6 +137,9 @@ void player_set_cover_release_cb(void (*cb)(void));
 // same cover asks for it at this size, so the player's table of covers serves
 // both (coverloader_request_shared). 0 x 0 before the player is built.
 void player_cover_box(int *w, int *h);
+void player_prefetch_album_cover(const char *path);
+// Lets a selected track use work from the album header's matching artwork.
+void player_stage_album_cover(const char *track_path, const char *album_path);
 
 // The cover the player shows now, scaled to a square of `size`, with its
 // colour; `id` is the picture's cover_source_id(), 0 while not known yet.

@@ -3436,7 +3436,7 @@ struct library_index {
 	library_order_t order;
 	char value[256];
 
-	bool desc; // the list reads backwards; the rows are always stored ascending
+	bool desc; // read the stored query order backwards
 	gen_domain_t domain;
 	unsigned generation;
 
@@ -3444,6 +3444,7 @@ struct library_index {
 	int count;
 
 	int buckets[LIBRARY_INDEX_BUCKETS];
+	int bucket_rows[LIBRARY_INDEX_BUCKETS];
 	bool buckets_valid;
 };
 
@@ -3874,8 +3875,10 @@ library_index_t *library_index_open(library_list_t kind, library_filter_t filter
 	// pinyin initial, which files a Chinese title under Z while this collation
 	// sorts it past Z: the counts and the list would disagree and the strip
 	// would land on the wrong rows, with the totals still adding up.
-	bool keyed = list_uses_sortkey(kind);
-	snprintf(rows_select, sizeof(rows_select), "rowid, %s", keyed ? "sortkey" : name_column(kind));
+	bool by_artist = kind == LIBRARY_LIST_ALBUMS &&
+		(order == LIBRARY_ORDER_ARTIST || order == LIBRARY_ORDER_ARTIST_DESC);
+	bool keyed = !by_artist && list_uses_sortkey(kind);
+	snprintf(rows_select, sizeof(rows_select), "rowid, %s", by_artist ? "artist" : keyed ? "sortkey" : name_column(kind));
 	library_order_t count_order = order == LIBRARY_ORDER_ARTIST || order == LIBRARY_ORDER_ARTIST_DESC
 									 ? LIBRARY_ORDER_DEFAULT : order;
 	list_sql(count_sql, sizeof(count_sql), "COUNT(*)", kind, filter, value, count_order);
@@ -3959,6 +3962,10 @@ library_index_t *library_index_open(library_list_t kind, library_filter_t filter
 		}
 	}
 
+	int last_bucket_row[LIBRARY_INDEX_BUCKETS];
+	for (int i = 0; i < LIBRARY_INDEX_BUCKETS; i++) {
+		ix->bucket_rows[i] = last_bucket_row[i] = -1;
+	}
 	stmt = NULL;
 	if (ix->rows && db && sqlite3_prepare_v2(db, rows_sql, -1, &stmt, NULL) == SQLITE_OK) {
 		if (bound) {
@@ -3968,16 +3975,24 @@ library_index_t *library_index_open(library_list_t kind, library_filter_t filter
 			ix->rows[ix->count++] = (int32_t)sqlite3_column_int64(stmt, 0);
 			const char *second = (const char *)sqlite3_column_text(stmt, 1);
 			char letter = keyed ? library_index_letter_of_key(second) : library_index_letter(second ? second : "");
-			ix->buckets[library_index_slot(letter)]++;
+			int bucket = library_index_slot(letter);
+			ix->buckets[bucket]++;
+			if (ix->bucket_rows[bucket] < 0) ix->bucket_rows[bucket] = ix->count - 1;
+			last_bucket_row[bucket] = ix->count - 1;
 		}
 		sqlite3_finalize(stmt);
 
-		// The counts say where each letter begins, which is only true of a list
-		// ordered by that letter. Favourites run by when they were starred, an
+		// Letter positions are meaningful for alphabetically grouped lists.
+		// Favourites run by when they were starred, an
 		// album by disc position, an artist's records by album -- three lists
 		// whose order has nothing to do with the alphabet.
 		bool by_name = kind != LIBRARY_LIST_FAVOURITES && kind != LIBRARY_LIST_PLAYLIST && kind != LIBRARY_LIST_YEARS && kind != LIBRARY_LIST_MOST_PLAYED && kind != LIBRARY_LIST_RECENTLY_PLAYED && filter != LIBRARY_FILTER_RECENT && order != LIBRARY_ORDER_ALBUM && order != LIBRARY_ORDER_ADDED && order != LIBRARY_ORDER_YEAR && order != LIBRARY_ORDER_YEAR_DESC && order != LIBRARY_ORDER_ARTIST && order != LIBRARY_ORDER_ARTIST_DESC && !(kind == LIBRARY_LIST_TRACKS && filter == LIBRARY_FILTER_ALBUM) && !(kind == LIBRARY_LIST_ALBUMS && filter_by_year(filter));
 		ix->buckets_valid = by_name && ix->count > 0;
+		if (ix->desc) {
+			for (int i = 0; i < LIBRARY_INDEX_BUCKETS; i++) {
+				if (last_bucket_row[i] >= 0) ix->bucket_rows[i] = ix->count - 1 - last_bucket_row[i];
+			}
+		}
 	}
 
 	if (filter == LIBRARY_FILTER_SEARCH && ix->rows) {
@@ -4036,6 +4051,12 @@ bool library_index_buckets(const library_index_t *ix, int counts[LIBRARY_INDEX_B
 		return false;
 	}
 	memcpy(counts, ix->buckets, sizeof(ix->buckets));
+	return true;
+}
+
+bool library_index_bucket_rows(const library_index_t *ix, int rows[LIBRARY_INDEX_BUCKETS]) {
+	if (!ix || !rows || !ix->buckets_valid) return false;
+	memcpy(rows, ix->bucket_rows, sizeof(ix->bucket_rows));
 	return true;
 }
 
@@ -5035,6 +5056,13 @@ void library_set_join_albums(bool on) {
 	config_save();
 }
 
+bool library_merge_albums_by_name(void) { return config_get_bool("library", "merge_albums_by_name", false); }
+
+void library_set_merge_albums_by_name(bool on) {
+	config_set_bool("library", "merge_albums_by_name", on);
+	config_save();
+}
+
 bool library_detect_retagged(void) { return config_get_bool("library", "detect_retagged", true); }
 
 void library_set_detect_retagged(bool on) {
@@ -5049,6 +5077,7 @@ typedef struct {
 	char **exceptions;
 	int exception_count;
 	bool join_albums;
+	bool merge_albums_by_name;
 	bool retagged;
 } scan_rules_t;
 
@@ -5070,6 +5099,7 @@ static void rules_load(scan_rules_t *r) {
 		r->exceptions = library_artist_exceptions(&r->exception_count);
 	}
 	r->join_albums = library_join_albums();
+	r->merge_albums_by_name = library_merge_albums_by_name();
 	r->retagged = library_detect_retagged();
 }
 
@@ -5088,7 +5118,7 @@ static void rules_signature(const scan_rules_t *r, char *out, size_t size) {
 	if (r->album_artist_separators) {
 		snprintf(album_artists, sizeof(album_artists), "/b%u", r->album_artist_separators);
 	}
-	snprintf(out, size, "a%u/g%u/j%d/x%08x%s", r->artist_separators, r->genre_separators, r->join_albums ? 1 : 0, r->artist_separators ? (unsigned)hash : 0u, album_artists);
+	snprintf(out, size, "a%u/g%u/j%d/x%08x%s%s", r->artist_separators, r->genre_separators, r->join_albums ? 1 : 0, r->artist_separators ? (unsigned)hash : 0u, album_artists, r->merge_albums_by_name ? "/m1" : "");
 }
 
 // With db_lock held.
@@ -5443,6 +5473,17 @@ static void lookup_names(sqlite3_stmt *lookup, sqlite3_stmt *link, const char *p
 	}
 }
 
+static void track_album_key(const char *album, const char *artist, const char *path, int year,
+							char *out, size_t size) {
+	if (rules.merge_albums_by_name && album && album[0]) {
+		// The title is already part of the album identity. A yearless title
+		// gets its own group so it cannot bridge two known releases.
+		snprintf(out, size, "m%08x", year > 0 ? (unsigned)year : 0u);
+	} else {
+		album_key(artist, path, out, size);
+	}
+}
+
 static void insert_track(const char *path, const char *filename, const song_metadata_t *tags, const struct stat *st) {
 	if (!stmt_track) {
 		return;
@@ -5516,9 +5557,9 @@ static void insert_track(const char *path, const char *filename, const song_meta
 	// belong to.
 	sqlite3_bind_int(stmt_track, column++, tags->disc_number > 0 ? tags->disc_number : 1); // disc
 
-	char track_album_key[ALBUM_KEY_MAX];
-	album_key(album_artist, path, track_album_key, sizeof(track_album_key));
-	sqlite3_bind_text(stmt_track, column++, track_album_key, -1, SQLITE_TRANSIENT); // album_key
+	char akey[ALBUM_KEY_MAX];
+	track_album_key(tags->album, album_artist, path, tags->year, akey, sizeof(akey));
+	sqlite3_bind_text(stmt_track, column++, akey, -1, SQLITE_TRANSIENT); // album_key
 
 	char found_by[SEARCH_KEY_MAX];
 	search_key(title, tags->artist, tags->album, album_artist, found_by, sizeof(found_by));
@@ -5538,8 +5579,6 @@ static void insert_track(const char *path, const char *filename, const song_meta
 
 	// And the album as this player lists it: its name and whose it is.
 	if (stmt_album_group && tags->album[0]) {
-		char akey[ALBUM_KEY_MAX];
-		album_key(album_artist, path, akey, sizeof(akey));
 		char skey[LIBRARY_SORT_KEY_MAX];
 		library_sort_key(tags->album, skey, sizeof(skey));
 		sqlite3_reset(stmt_album_group);
@@ -5563,8 +5602,8 @@ static void insert_track(const char *path, const char *filename, const song_meta
 // same name in folders that share no key stay apart, as two "Greatest Hits" by
 // two artists should.
 //
-// Off, every track keeps the key of its own tags, which is what insert_track()
-// writes; this pass then only puts back keys an earlier pass had changed.
+// Merge by name takes precedence and groups across folders by title and year.
+// With both switches off the pass restores each track's own artist/folder key.
 // ---------------------------------------------------------------------------
 
 typedef struct {
@@ -5608,7 +5647,7 @@ static uint32_t join_folder_hash(const char *path) {
 // rows took a new key, -1 when memory ran out.
 static int album_join_one(const char *album) {
 	sqlite3_stmt *read = NULL;
-	if (sqlite3_prepare_v2(db, "SELECT rowid, album_artist, path, album_key FROM MEDIA_TABLE WHERE album = ?1", -1, &read, NULL) != SQLITE_OK) {
+	if (sqlite3_prepare_v2(db, "SELECT rowid, album_artist, path, album_key, year FROM MEDIA_TABLE WHERE album = ?1", -1, &read, NULL) != SQLITE_OK) {
 		return 0;
 	}
 	sqlite3_bind_text(read, 1, album, -1, SQLITE_TRANSIENT);
@@ -5622,7 +5661,7 @@ static int album_join_one(const char *album) {
 		const char *path = (const char *)sqlite3_column_text(read, 2);
 		const char *current = (const char *)sqlite3_column_text(read, 3);
 		char key[ALBUM_KEY_MAX];
-		album_key(artist, path, key, sizeof(key));
+		track_album_key(album, artist, path, sqlite3_column_int(read, 4), key, sizeof(key));
 
 		int node = -1;
 		for (int i = 0; i < node_count && node < 0; i++) {
@@ -5668,7 +5707,7 @@ static int album_join_one(const char *album) {
 
 	int changed = failed ? -1 : 0;
 	if (!failed && row_count > 0) {
-		if (rules.join_albums && node_count > 1) {
+		if (rules.join_albums && !rules.merge_albums_by_name && node_count > 1) {
 			qsort(rows, (size_t)row_count, sizeof(rows[0]), join_folder_cmp);
 			for (int i = 1; i < row_count; i++) {
 				if (rows[i].folder == rows[i - 1].folder) {
@@ -6534,8 +6573,8 @@ static void full_scan_run(void) {
 	}
 	pthread_mutex_unlock(&db_lock);
 
-	// insert_track() wrote every track with the key of its own tags.
-	if (rules.join_albums && !scan_db_failed) {
+	// Name-based grouping is already assigned at insertion.
+	if (rules.join_albums && !rules.merge_albums_by_name && !scan_db_failed) {
 		int count = 0;
 		char **albums = album_names("SELECT DISTINCT album FROM MEDIA_TABLE WHERE album <> ''", &count);
 		int joined = album_join(albums, count);
@@ -7770,7 +7809,7 @@ static void update_run(void) {
 	}
 
 	bool changed = reading || removed > 0;
-	if (changed && rules.join_albums && !scan_db_failed) {
+	if (changed && rules.join_albums && !rules.merge_albums_by_name && !scan_db_failed) {
 		char sql[160];
 		snprintf(sql, sizeof(sql), "SELECT DISTINCT album FROM MEDIA_TABLE WHERE id > %d AND album <> ''", scan_id_base);
 		int count = 0;
@@ -9975,8 +10014,12 @@ static void stats_dates(stats_period_t period, time_t now, listening_stats_t *ou
 		    ((period == STATS_WEEK || period == STATS_ALL) && i == 7))
 			break;
 		snprintf(out->bucket_keys[i], 11, "%s", day);
-		if (period == STATS_YEAR)
+		if (period == STATS_YEAR) {
+			if (i == 0)
+				out->year_first_weekday = date.tm_wday;
+			out->year_month_start[i] = date.tm_yday;
 			out->bucket_keys[i][7] = '\0';
+		}
 		out->bucket_count++;
 		if (period == STATS_YEAR)
 			date.tm_mon++;
@@ -9984,6 +10027,8 @@ static void stats_dates(stats_period_t period, time_t now, listening_stats_t *ou
 			date.tm_mday++;
 	}
 	stats_day(&date, day);
+	if (period == STATS_YEAR)
+		out->year_day_count = out->year_month_start[11] + 31;
 	if (period != STATS_ALL)
 		snprintf(out->until, sizeof(out->until), "%s", day);
 }
@@ -10048,7 +10093,21 @@ void library_stats_read(stats_period_t period, time_t now, listening_stats_t *ou
 	}
 	sqlite3_finalize(s);
 	s = NULL;
-	char source[2048];
+	if (period == STATS_YEAR) {
+		const char *daily = "SELECT CAST(strftime('%j',day) AS INTEGER), SUM(plays)"
+							" FROM LISTENING_DAYS WHERE day>=?1 AND day<?2 GROUP BY day";
+		if (sqlite3_prepare_v2(db, daily, -1, &s, NULL) == SQLITE_OK) {
+			stats_bind(s, out);
+			while (sqlite3_step(s) == SQLITE_ROW) {
+				int day = sqlite3_column_int(s, 0) - 1;
+				if (day >= 0 && day < out->year_day_count)
+					out->year_daily_plays[day] = sqlite3_column_int64(s, 1);
+			}
+		}
+		sqlite3_finalize(s);
+		s = NULL;
+	}
+	char source[1024], album_source[2048];
 	if (period == STATS_ALL) {
 		snprintf(source, sizeof(source),
 		         "SELECT p.path,m.name,m.artist,m.album,m.album||char(31)||COALESCE(m.album_key,'') "
@@ -10057,21 +10116,27 @@ void library_stats_read(stats_period_t period, time_t now, listening_stats_t *ou
 		         "MEDIA_TABLE m ON m.rowid=(SELECT rowid FROM MEDIA_TABLE WHERE path=p.path LIMIT 1)");
 	} else {
 		snprintf(source, sizeof(source),
-		         "SELECT path,MAX(name) name,MAX(artist) artist,MAX(album) album,MAX(album_value) "
-		         "album_value,MAX(album_artist) album_artist,SUM(plays) plays"
-		         " FROM LISTENING_DAYS WHERE %s GROUP BY path",
+		         "SELECT path,MAX(name) name,MAX(artist) artist,MAX(album) album,MAX(album_value) album_value,"
+		         "MAX(album_artist) album_artist,SUM(plays) plays FROM LISTENING_DAYS WHERE %s GROUP BY path",
 		         where);
+		// Use the current album identity for files still in the library after regrouping.
+		snprintf(album_source, sizeof(album_source),
+		         "SELECT d.path,CASE WHEN m.rowid IS NULL THEN d.album ELSE m.album END album,"
+		         "CASE WHEN m.rowid IS NULL THEN d.album_value ELSE m.album||char(31)||COALESCE(m.album_key,'') END"
+		         " album_value,d.album_artist,d.plays FROM (%s) d LEFT JOIN MEDIA_TABLE m ON "
+		         "m.rowid=(SELECT rowid FROM MEDIA_TABLE WHERE path=d.path LIMIT 1)", source);
 	}
 	for (int kind = 0; kind < STATS_KINDS; kind++) {
 		const char *artist = artist_links ? "COALESCE(l.artist,t.artist,'')" : "COALESCE(t.artist,'')";
 		const char *group = kind == STATS_ARTISTS  ? artist
-		                    : kind == STATS_ALBUMS ? "t.album_value"
+		                    : kind == STATS_ALBUMS ? "t.album_value COLLATE NOCASE"
 		                                           : "t.path";
 		const char *name = kind == STATS_ARTISTS ? artist : kind == STATS_ALBUMS ? "t.album" : "t.name";
 		snprintf(sql, sizeof(sql),
 		         "SELECT %s,%s,%s,MIN(t.path),SUM(t.plays),COUNT(DISTINCT t.path) FROM (%s) t %s"
 		         " WHERE t.plays>0 GROUP BY %s ORDER BY SUM(t.plays) DESC,1 COLLATE NOCASE LIMIT %d",
-		         name, kind == STATS_ALBUMS ? "MAX(t.album_artist)" : "MAX(t.artist)", group, source,
+		         name, kind == STATS_ALBUMS ? "MAX(t.album_artist)" : "MAX(t.artist)", group,
+		         kind == STATS_ALBUMS && period != STATS_ALL ? album_source : source,
 		         (kind == STATS_ARTISTS && artist_links) ? "LEFT JOIN ARTIST_LINK l ON l.path=t.path" : "",
 		         group, LISTENING_STATS_TOP);
 		if (sqlite3_prepare_v2(db, sql, -1, &s, NULL) == SQLITE_OK) {
