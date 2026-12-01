@@ -221,10 +221,9 @@ static void row_clicked(lv_event_t *e) {
 	stats_rank_t *entry = &data->ranks[r->kind][r->index];
 	if (r->kind == STATS_ARTISTS && entry->value[0])
 		medialist_open_artist(entry->value);
-	else if (r->kind == STATS_ALBUMS && entry->value[0]) {
-		const cover_image_t *preview = r->cache >= 0 ? &art_cache[r->cache].art : NULL;
-		medialist_open_album(entry->title, entry->value, preview);
-	} else {
+	else if (r->kind == STATS_ALBUMS && entry->value[0])
+		medialist_open(entry->title, LIBRARY_LIST_TRACKS, LIBRARY_FILTER_ALBUM, entry->value);
+	else {
 		const char *paths[] = {entry->path}, *names[] = {entry->title};
 		medialist_open_paths(entry->title, paths, names, NULL, 1, NULL);
 	}
