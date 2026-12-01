@@ -173,6 +173,7 @@ static void add_tile(lv_obj_t *grid, const grid_entry_t *entry, int width, int h
 		lv_obj_set_event_bubble(spacer, true);
 		return;
 	}
+	bool simple = simple_dark_enabled();
 	lv_obj_t *tile = lv_btn_create(grid);
 	lv_obj_set_size(tile, width, height);
 	lv_obj_add_style(tile, &sx_style_panel, 0);
@@ -181,7 +182,12 @@ static void add_tile(lv_obj_t *grid, const grid_entry_t *entry, int width, int h
 	lv_obj_add_style(tile, &sx_style_panel_press, LV_STATE_PRESSED);
 	lv_obj_set_style_radius(tile, gridpage_card_radius(), 0);
 	lv_obj_set_style_shadow_width(tile, 0, 0);
-	lv_obj_set_style_pad_all(tile, SX_TILE_PAD, 0);
+	if (simple) {
+		lv_obj_set_style_pad_hor(tile, SX_TILE_PAD - 2, 0);
+		lv_obj_set_style_pad_ver(tile, 14, 0);
+	} else {
+		lv_obj_set_style_pad_all(tile, SX_TILE_PAD, 0);
+	}
 
 	// Presses bubble up to the grid so a swipe can start on a tile: the whole
 	// page has to be draggable, not just the gaps between the tiles.
@@ -194,7 +200,6 @@ static void add_tile(lv_obj_t *grid, const grid_entry_t *entry, int width, int h
 
 	// The tile artwork keeps its own colours, so unlike the interface glyphs it
 	// is not run through the theme's recolour.
-	bool simple = simple_dark_enabled();
 	const lv_image_dsc_t *resolved = gridpage_tile_icon(entry->icon, simple);
 	lv_obj_t *icon = lv_image_create(tile);
 	lv_image_set_src(icon, resolved);
@@ -202,22 +207,27 @@ static void add_tile(lv_obj_t *grid, const grid_entry_t *entry, int width, int h
 	if (!simple || resolved == entry->icon) {
 		lv_obj_add_style(icon, &sx_style_panel_icon_action, 0);
 	}
+	if (simple && resolved != entry->icon) {
+		lv_image_set_pivot(icon, 0, 0);
+		lv_image_set_scale(icon, 212);
+	}
 	lv_obj_set_ignore_layout(icon, true);
-	lv_obj_align(icon, LV_ALIGN_TOP_LEFT, 0, 1);
+	lv_obj_align(icon, LV_ALIGN_TOP_LEFT, 0, simple ? -2 : 1);
 
 	lv_obj_t *label = lv_label_create(tile);
 	lv_obj_add_style(label, &sx_style_panel_text, 0);
 	lv_obj_set_style_text_font(label, &font_ui_24_bold, 0);
-	lv_obj_set_width(label, width - 2 * SX_TILE_PAD);
+	lv_obj_set_width(label, width - 2 * (simple ? SX_TILE_PAD - 2 : SX_TILE_PAD));
 	lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, 0);
 	lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
 	lv_obj_set_ignore_layout(label, true);
 	lv_obj_set_style_max_height(label, 2 * lv_font_get_line_height(&font_ui_24_bold), 0);
-	lv_obj_align(label, LV_ALIGN_BOTTOM_LEFT, 0, -SX_TILE_SUB_H - 4);
+	int label_y = (simple && !entry->subtitle) ? 0 : (-SX_TILE_SUB_H - (simple ? 2 : 4));
+	lv_obj_align(label, LV_ALIGN_BOTTOM_LEFT, 0, label_y);
 	lv_label_set_text(label, tr(entry->label));
 	// Keep the approved subtitle slot, even on tiles without metadata.
 	lv_obj_t *subtitle = sx_label(tile, &font_ui_20, &sx_style_panel_text2);
-	lv_obj_set_size(subtitle, width - 2 * SX_TILE_PAD, SX_TILE_SUB_H);
+	lv_obj_set_size(subtitle, width - 2 * (simple ? SX_TILE_PAD - 2 : SX_TILE_PAD), SX_TILE_SUB_H);
 	lv_obj_set_ignore_layout(subtitle, true);
 	lv_obj_align(subtitle, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 	lv_label_set_long_mode(subtitle, LV_LABEL_LONG_DOT);
