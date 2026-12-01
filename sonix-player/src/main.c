@@ -1270,6 +1270,7 @@ static bool host_rotated;
 bool display_rotation_supported(void) { return false; }
 bool display_get_rotated(void) { return host_rotated; }
 void display_set_rotated(bool rotated) { host_rotated = rotated; }
+void display_set_scanout_sync(bool enabled) { (void)enabled; }
 void display_set_visualiser_presentation(bool enabled) { (void)enabled; }
 bool display_set_presentation(bool enabled, bool landscape) {
 	static bool landscape_active;
@@ -1711,7 +1712,7 @@ static void free_shadow_page_cb(void *unused) {
 	shadow_page = NULL;
 }
 
-static void fb_set_scanout_sync(bool enabled) {
+void display_set_scanout_sync(bool enabled) {
 	static const char path[] = "/sys/module/soc_fb/parameters/pan_display_sync";
 	static bool changed;
 	if (fb_fd < 0 || changed == enabled) {
@@ -1742,7 +1743,7 @@ static void fb_set_scanout_sync(bool enabled) {
 
 void display_set_visualiser_presentation(bool enabled) {
 	if (fb_display) {
-		fb_set_scanout_sync(enabled);
+		display_set_scanout_sync(enabled);
 	}
 }
 
