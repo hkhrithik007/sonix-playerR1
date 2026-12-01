@@ -12,6 +12,7 @@
 #include "src/gui/shell/corners.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/settingsrow.h"
+#include "src/gui/shell/sx_mini.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/topbar.h"
@@ -1601,6 +1602,7 @@ static lv_obj_t *build_button(lv_align_t align, int padding, const lv_image_dsc_
 
 static void build(gui_config_t *cfg) {
 	screen = lv_obj_create(NULL);
+	sx_mini_hide_on_screen(screen);
 	lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
 	lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
 	lv_obj_set_style_radius(screen, 0, 0);

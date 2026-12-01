@@ -1392,7 +1392,8 @@ static lv_display_t *fb_display; // the page-flipping display, NULL on the fallb
 static lv_indev_t *fb_touch;	 // so the calibration can be flipped with the screen
 static bool fb_rotated;
 static bool fb_cached_render; // [display] cached_render took effect: the RAM page is permanent
-static uint8_t *shadow_page;  // the RAM page LVGL draws into while rotated or rendering cached
+static bool fb_landscape;
+static uint8_t *shadow_page;  // the RAM page LVGL draws into while rotated, landscape, or rendering cached
 
 // What this frame touched, and what each framebuffer page has not been given
 // yet (a bounding box each -- cheap, and a frame's damage is one region in
@@ -1434,8 +1435,8 @@ static void area_merge(lv_area_t *into, const lv_area_t *add) {
 static void area_set_full(lv_area_t *a) {
 	a->x1 = 0;
 	a->y1 = 0;
-	a->x2 = (int32_t)fb_var.xres - 1;
-	a->y2 = (int32_t)fb_var.yres - 1;
+	a->x2 = (fb_display ? lv_display_get_horizontal_resolution(fb_display) : (int32_t)fb_var.xres) - 1;
+	a->y2 = (fb_display ? lv_display_get_vertical_resolution(fb_display) : (int32_t)fb_var.yres) - 1;
 }
 
 // Copies one dirty rectangle into `dst` (a whole framebuffer page) rotated by
@@ -1481,7 +1482,7 @@ static void blit_straight(uint16_t *dst, const uint16_t *src, const lv_area_t *a
 static void fb_pan_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px) {
 	bool second_page;
 
-	if (fb_rotated || fb_cached_render) {
+	if (fb_rotated || fb_cached_render || fb_landscape) {
 		// Collect this frame's damage; the copy happens once, on the last
 		// area, into the page that is NOT on screen.
 		area_merge(&shadow_frame_dirty, area);
@@ -1498,8 +1499,18 @@ static void fb_pan_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *
 		area_merge(&redraw, &shadow_frame_dirty);
 
 		if (!area_is_empty(&redraw)) {
-			uint16_t *dst = (uint16_t *)(fb_mem + (second_page ? fb_page_size : 0));
-			if (fb_rotated) {
+			uint8_t *dst_bytes = fb_mem + (second_page ? fb_page_size : 0);
+			uint16_t *dst = (uint16_t *)dst_bytes;
+			if (fb_landscape) {
+				lv_area_t physical = redraw;
+				lv_display_rotate_area(fb_display, &physical);
+				const size_t src_stride = (size_t)fb_var.yres * sizeof(uint16_t);
+				const size_t dst_stride = (size_t)fb_var.xres * sizeof(uint16_t);
+				lv_draw_rotate(px + redraw.y1 * src_stride + redraw.x1 * sizeof(uint16_t),
+							   dst_bytes + physical.y1 * dst_stride + physical.x1 * sizeof(uint16_t),
+							   lv_area_get_width(&redraw), lv_area_get_height(&redraw), src_stride, dst_stride,
+							   lv_display_get_rotation(fb_display), LV_COLOR_FORMAT_RGB565);
+			} else if (fb_rotated) {
 				blit_rotated_180(dst, (const uint16_t *)px, &redraw, (int32_t)fb_var.xres, (int32_t)fb_var.yres);
 			} else {
 				blit_straight(dst, (const uint16_t *)px, &redraw, (int32_t)fb_var.xres, (int32_t)fb_var.yres);
@@ -1705,7 +1716,7 @@ void display_wake_end(lv_display_t *disp) {
 // over: an async call runs at the top of the next lv_timer_handler pass.
 static void free_shadow_page_cb(void *unused) {
 	(void)unused;
-	if (fb_rotated || fb_cached_render) {
+	if (fb_rotated || fb_cached_render || fb_landscape) {
 		return; // turned back on in the meantime, or the page is permanent
 	}
 	free(shadow_page);
@@ -1749,11 +1760,52 @@ void display_set_visualiser_presentation(bool enabled) {
 
 bool display_set_presentation(bool enabled, bool landscape) {
 	display_set_visualiser_presentation(enabled);
-	lv_display_t *disp = fb_display ? fb_display : lv_display_get_default();
-	lv_display_rotation_t rotation = landscape ? LV_DISPLAY_ROTATION_90 : LV_DISPLAY_ROTATION_0;
-	if (disp && lv_display_get_rotation(disp) != rotation) {
-		lv_display_set_rotation(disp, rotation);
+	if (!fb_display) {
+		lv_display_t *disp = lv_display_get_default();
+		lv_display_rotation_t rotation = landscape ? LV_DISPLAY_ROTATION_90 : LV_DISPLAY_ROTATION_0;
+		if (disp && lv_display_get_rotation(disp) != rotation) {
+			lv_display_set_rotation(disp, rotation);
+		}
+		return disp != NULL;
 	}
+	if (fb_landscape == landscape) {
+		return true;
+	}
+	bool staged = fb_rotated || fb_cached_render || landscape;
+	if (staged && !shadow_page) {
+		shadow_page = malloc(fb_page_size);
+		if (!shadow_page) {
+			fprintf(stderr, "fb: no memory for landscape page (%zu bytes)\n", fb_page_size);
+			return false;
+		}
+		memset(shadow_page, 0, fb_page_size);
+	}
+	lv_display_rotation_t rotation = landscape ? (fb_rotated ? LV_DISPLAY_ROTATION_270 : LV_DISPLAY_ROTATION_90)
+											   : LV_DISPLAY_ROTATION_0;
+	if (lv_display_get_rotation(fb_display) != rotation) {
+		lv_display_set_rotation(fb_display, rotation);
+	}
+	if (fb_touch) {
+		int w = (int)fb_var.xres - 1, h = (int)fb_var.yres - 1;
+		if (fb_rotated && !landscape) {
+			lv_evdev_set_calibration(fb_touch, w, h, 0, 0);
+		} else {
+			lv_evdev_set_calibration(fb_touch, 0, 0, w, h);
+		}
+	}
+	fb_landscape = landscape;
+	if (staged) {
+		area_clear(&shadow_frame_dirty);
+		area_set_full(&shadow_page_pending[0]);
+		area_set_full(&shadow_page_pending[1]);
+		lv_display_set_buffers(fb_display, shadow_page, NULL, (uint32_t)fb_page_size, LV_DISPLAY_RENDER_MODE_DIRECT);
+	} else {
+		lv_display_set_buffers(fb_display, fb_mem, fb_mem + fb_page_size, (uint32_t)fb_page_size, LV_DISPLAY_RENDER_MODE_DIRECT);
+		lv_async_call(free_shadow_page_cb, NULL);
+	}
+	lv_obj_invalidate(lv_screen_active());
+	lv_obj_invalidate(lv_layer_top());
+	lv_obj_invalidate(lv_layer_sys());
 	return true;
 }
 
@@ -1896,7 +1948,7 @@ void display_set_rotated(bool rotated) {
 
 		lv_display_set_buffers(fb_display, shadow_page, NULL, (uint32_t)fb_page_size, LV_DISPLAY_RENDER_MODE_DIRECT);
 		fb_rotated = true;
-	} else if (fb_cached_render) {
+	} else if (fb_cached_render || fb_landscape) {
 		// Back the right way up, still through the RAM page: both framebuffer
 		// pages now hold the turned picture and owe a full frame.
 		area_clear(&shadow_frame_dirty);
