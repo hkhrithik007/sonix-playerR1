@@ -1365,9 +1365,7 @@ static lv_obj_t *allow_delete_switch;
 static lv_obj_t *library_screen;
 static lv_obj_t *album_view_switch;
 static lv_obj_t *album_head_switch;
-static lv_obj_t *album_head_muted_row;
 static lv_obj_t *quality_badges_switch;
-static lv_obj_t *play_counts_switch;
 static lv_obj_t *go_to_current_switch;
 
 static void folder_chain_cb(lv_event_t *e) {
@@ -1634,13 +1632,7 @@ static void albums_by_year_cb(lv_event_t *e) {
 }
 
 static void album_head_cb(lv_event_t *e) {
-	bool enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
-	medialist_set_album_head(enabled);
-	lv_obj_set_hidden(album_head_muted_row, !enabled);
-}
-
-static void album_head_muted_cb(lv_event_t *e) {
-	medialist_set_album_head_muted(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+	medialist_set_album_head(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
 static lv_obj_t *nowplaying_at_boot_switch;
@@ -1656,10 +1648,6 @@ static void go_to_current_cb(lv_event_t *e) {
 
 static void quality_badges_cb(lv_event_t *e) {
 	medialist_set_quality_badges(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-}
-
-static void play_counts_cb(lv_event_t *e) {
-	medialist_set_show_play_counts(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
 // "Show artist": a switch, and under it one pill per list it can be shown on.
@@ -1781,16 +1769,9 @@ static void build_library_page(gui_config_t *cfg) {
 	// what the record is at the top with the tracks under it.
 	settingsrow_toggle(container, "musicsettings_album_head", &album_head_switch, album_head_cb);
 	option_note(container, "musicsettings_album_head_note");
-	bool album_head_on = medialist_album_head();
-	if (album_head_on) {
+	if (medialist_album_head()) {
 		lv_obj_add_state(album_head_switch, LV_STATE_CHECKED);
 	}
-	lv_obj_t *muted_switch;
-	album_head_muted_row = settingsrow_toggle(container, "Mute album background", &muted_switch, album_head_muted_cb);
-	if (medialist_album_head_muted()) {
-		lv_obj_add_state(muted_switch, LV_STATE_CHECKED);
-	}
-	lv_obj_set_hidden(album_head_muted_row, !album_head_on);
 
 	// Who a row is by, under its title, on the lists picked here.
 	settingsrow_toggle_pills(container, "musicsettings_show_artist", artist_toggle_cb, &artist_switch, &artist_pills);
@@ -1811,9 +1792,6 @@ static void build_library_page(gui_config_t *cfg) {
 	if (medialist_quality_badges()) {
 		lv_obj_add_state(quality_badges_switch, LV_STATE_CHECKED);
 	}
-	settingsrow_toggle(container, "musicsettings_play_counts", &play_counts_switch, play_counts_cb);
-	option_note(container, "musicsettings_play_counts_note");
-	if (medialist_show_play_counts()) lv_obj_add_state(play_counts_switch, LV_STATE_CHECKED);
 
 	// The library lists open on what is playing: the track in All tracks, what
 	// it belongs to in the others.
@@ -1842,13 +1820,6 @@ static void build_library_page(gui_config_t *cfg) {
 // wears, whose name it shows, and whether the player starts on it.
 // ---------------------------------------------------------------------------
 
-static void lyrics_strip_v1_cb(lv_event_t *e) {
-	lv_obj_t *toggle = lv_event_get_target(e);
-	config_set_bool("player", "lyrics_strip_v1", lv_obj_has_state(toggle, LV_STATE_CHECKED));
-	config_save();
-	player_lyrics_refresh_text();
-}
-
 static void build_nowplaying_page(gui_config_t *cfg) {
 	nowplaying_screen = lv_obj_create(NULL);
 	lv_obj_t *container = settingsrow_page(nowplaying_screen, cfg, "musicsettings_now_playing");
@@ -1869,10 +1840,6 @@ static void build_nowplaying_page(gui_config_t *cfg) {
 	if (metadata_track_artist()) {
 		lv_obj_add_state(track_artist_switch, LV_STATE_CHECKED);
 	}
-
-	lv_obj_t *lyrics_strip_v1_switch;
-	settingsrow_toggle(container, "musicsettings_lyrics_strip_v1", &lyrics_strip_v1_switch, lyrics_strip_v1_cb);
-	lv_obj_set_state(lyrics_strip_v1_switch, LV_STATE_CHECKED, config_get_bool("player", "lyrics_strip_v1", false));
 
 	// Whether a start with a remembered track lands on the now-playing page
 	// rather than on the home screen. Read once, at startup (main.c).

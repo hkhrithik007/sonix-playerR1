@@ -1711,6 +1711,35 @@ static void free_shadow_page_cb(void *unused) {
 	shadow_page = NULL;
 }
 
+static void fb_set_scanout_sync(bool enabled) {
+	static const char path[] = "/sys/module/soc_fb/parameters/pan_display_sync";
+	static bool changed;
+	if (fb_fd < 0 || changed == enabled) {
+		return;
+	}
+	if (enabled) {
+		FILE *param = fopen(path, "r");
+		if (!param) {
+			return;
+		}
+		int current = -1;
+		int n = fscanf(param, "%d", &current);
+		fclose(param);
+		if (n != 1 || current != 0) {
+			return;
+		}
+	}
+	int fd = open(path, O_WRONLY | O_CLOEXEC);
+	if (fd < 0) {
+		return;
+	}
+	char value = enabled ? '1' : '0';
+	if (write(fd, &value, 1) == 1) {
+		changed = enabled;
+	}
+	close(fd);
+}
+
 void display_set_visualiser_presentation(bool enabled) {
 	if (fb_display) {
 		fb_set_scanout_sync(enabled);
