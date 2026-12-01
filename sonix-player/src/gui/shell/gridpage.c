@@ -6,6 +6,7 @@
 
 #include "src/gui/nowplaying/coverflow.h"
 #include "src/gui/fonts/fonts.h"
+#include "src/gui/library/stats_icon.h"
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/sx_card.h"
@@ -14,6 +15,7 @@
 #include "src/gui/shell/sx_tokens.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/theme.h"
+#include "src/system/core/config.h"
 #include "src/system/core/lang.h"
 #include "src/system/device/usb.h"
 
@@ -22,6 +24,66 @@
 // SX_TILE_H_MIN and the page's maximum.
 #define GRID_GAP SX_TILE_GAP
 #define TILE_RADIUS SX_TILE_R
+#define SIMPLE_DARK_TILE_RADIUS 24
+
+static const struct {
+	const lv_image_dsc_t *original;
+	const lv_image_dsc_t *simple;
+} simple_icons[] = {
+	{&icon_menu_music, &icon_home_music},
+	{&icon_menu_stats, &icon_home_stats},
+	{&icon_menu_wireless, &icon_home_wireless},
+	{&icon_menu_audiobooks, &icon_home_audiobooks},
+	{&icon_menu_more, &icon_home_more},
+	{&icon_menu_settings, &icon_home_settings},
+	{&icon_menu_all, &icon_simpledark_all_tracks},
+	{&icon_menu_album, &icon_simpledark_albums},
+	{&icon_menu_artist, &icon_simpledark_artists},
+	{&icon_menu_album_artist, &icon_simpledark_album_artists},
+	{&icon_menu_genre, &icon_simpledark_genres},
+	{&icon_menu_year, &icon_simpledark_years},
+	{&icon_menu_favourites, &icon_simpledark_favourites},
+	{&icon_menu_most_played, &icon_simpledark_most_played},
+	{&icon_menu_playlist, &icon_simpledark_playlists},
+	{&icon_menu_explorer, &icon_simpledark_browse},
+	{&icon_menu_wifi_settings, &icon_simpledark_wi_fi},
+	{&icon_menu_bluetooth, &icon_simpledark_bluetooth},
+	{&icon_menu_airplay, &icon_simpledark_airplay},
+	{&icon_menu_wifi_transfer, &icon_simpledark_transfer},
+	{&icon_menu_sonixlink, &icon_simpledark_sonixlink},
+	{&icon_menu_dlna, &icon_simpledark_dlna},
+	{&icon_menu_audiobook_library, &icon_simpledark_library},
+	{&icon_menu_audiobook_series, &icon_simpledark_series},
+	{&icon_menu_audiobook_author, &icon_simpledark_authors},
+	{&icon_menu_audiobook_continue, &icon_simpledark_continue},
+	{&icon_menu_streaming, &icon_simpledark_streaming},
+	{&icon_menu_dac, &icon_simpledark_dac},
+	{&icon_menu_books, &icon_simpledark_books},
+	{&icon_menu_gearboy, &icon_simpledark_gearboy},
+	{&icon_menu_file_explorer, &icon_simpledark_file_manager},
+	{&icon_menu_flappy_bird, &icon_simpledark_flappy_bird},
+	{&icon_menu_metronome, &icon_simpledark_metronome},
+	{&icon_menu_tidal, &icon_simpledark_tidal},
+	{&icon_menu_qobuz, &icon_simpledark_qobuz},
+	{&icon_menu_radio, &icon_simpledark_radio},
+	{&icon_menu_podcast, &icon_simpledark_podcasts},
+};
+
+static bool simple_dark_enabled(void) { return config_get_bool("ui", "simple_dark_icons", true); }
+
+int gridpage_card_radius(void) { return simple_dark_enabled() ? SIMPLE_DARK_TILE_RADIUS : TILE_RADIUS; }
+
+const lv_image_dsc_t *gridpage_tile_icon(const lv_image_dsc_t *icon, bool simple) {
+	if (!simple || !icon) {
+		return icon;
+	}
+	for (size_t i = 0; i < sizeof(simple_icons) / sizeof(simple_icons[0]); i++) {
+		if (simple_icons[i].original == icon) {
+			return simple_icons[i].simple;
+		}
+	}
+	return icon;
+}
 
 static void unavailable_cb(lv_event_t *e) {
 	if (player_sheet_drag_active() || switcher_back_drag_active() || coverflow_drag_active()) {
@@ -87,7 +149,14 @@ void gridpage_set_tile(lv_obj_t *grid, int index, const lv_image_dsc_t *icon, co
 		return;
 	}
 	if (icon) {
-		lv_image_set_src(lv_obj_get_child(tile, TILE_ICON_CHILD), icon);
+		bool simple = simple_dark_enabled();
+		const lv_image_dsc_t *resolved = gridpage_tile_icon(icon, simple);
+		lv_obj_t *img = lv_obj_get_child(tile, TILE_ICON_CHILD);
+		lv_image_set_src(img, resolved);
+		if (simple && resolved != icon) {
+			lv_obj_remove_style(img, &sx_style_panel_icon_action, 0);
+			lv_obj_set_style_image_recolor_opa(img, LV_OPA_TRANSP, 0);
+		}
 	}
 	if (label) {
 		lv_label_set_text(lv_obj_get_child(tile, TILE_LABEL_CHILD), tr(label));
@@ -110,7 +179,7 @@ static void add_tile(lv_obj_t *grid, const grid_entry_t *entry, int width, int h
 	sx_card_frame(tile);
 	lv_obj_add_style(tile, &sx_style_panel_press, LV_STATE_PRESSED);
 	lv_obj_add_style(tile, &sx_style_panel_press, LV_STATE_PRESSED);
-	lv_obj_set_style_radius(tile, TILE_RADIUS, 0);
+	lv_obj_set_style_radius(tile, gridpage_card_radius(), 0);
 	lv_obj_set_style_shadow_width(tile, 0, 0);
 	lv_obj_set_style_pad_all(tile, SX_TILE_PAD, 0);
 
@@ -125,10 +194,14 @@ static void add_tile(lv_obj_t *grid, const grid_entry_t *entry, int width, int h
 
 	// The tile artwork keeps its own colours, so unlike the interface glyphs it
 	// is not run through the theme's recolour.
+	bool simple = simple_dark_enabled();
+	const lv_image_dsc_t *resolved = gridpage_tile_icon(entry->icon, simple);
 	lv_obj_t *icon = lv_image_create(tile);
-	lv_image_set_src(icon, entry->icon);
+	lv_image_set_src(icon, resolved);
 
-	lv_obj_add_style(icon, &sx_style_panel_icon_action, 0);
+	if (!simple || resolved == entry->icon) {
+		lv_obj_add_style(icon, &sx_style_panel_icon_action, 0);
+	}
 	lv_obj_set_ignore_layout(icon, true);
 	lv_obj_align(icon, LV_ALIGN_TOP_LEFT, 0, 1);
 

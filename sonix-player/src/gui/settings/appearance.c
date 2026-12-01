@@ -36,6 +36,7 @@ static lv_obj_t *btn_accent[ACCENT_SLOTS];
 static lv_obj_t *accent_name;
 static lv_obj_t *cover_mark; // artwork marker on the cover-derived accent
 static lv_obj_t *tint_toggle;
+static lv_obj_t *simple_dark_toggle;
 static lv_obj_t *palette_pill[THEME_PALETTE_COUNT], *lamp_pill[THEME_LCD_LAMP_COUNT];
 static lv_obj_t *lamp_card, *force_color_toggle, *mono_toggle;
 static lv_obj_t *battery_percent_toggle;
@@ -78,6 +79,12 @@ static void rounded_corners_cb(lv_event_t *e) {
 static void dynamic_tint_cb(lv_event_t *e) {
 	(void)e;
 	theme_set_dynamic_tint(lv_obj_has_state(tint_toggle, LV_STATE_CHECKED));
+}
+
+static void simple_dark_cb(lv_event_t *e) {
+	(void)e;
+	config_set_bool("ui", "simple_dark_icons", lv_obj_has_state(simple_dark_toggle, LV_STATE_CHECKED));
+	config_save();
 }
 
 static void refresh_mini_mode(void) {
@@ -289,6 +296,11 @@ void appearance_init(gui_config_t *cfg) {
 	settingsrow_switch_card(container, "appearance_dynamic_tint", "appearance_dynamic_tint_note", &tint_toggle, dynamic_tint_cb);
 	if (theme_dynamic_tint()) {
 		lv_obj_add_state(tint_toggle, LV_STATE_CHECKED);
+	}
+
+	settingsrow_switch_card(container, "appearance_simple_dark", "appearance_simple_dark_note", &simple_dark_toggle, simple_dark_cb);
+	if (config_get_bool("ui", "simple_dark_icons", true)) {
+		lv_obj_add_state(simple_dark_toggle, LV_STATE_CHECKED);
 	}
 
 	// Taller rows in the library and the folder browser (touch.h): "make it

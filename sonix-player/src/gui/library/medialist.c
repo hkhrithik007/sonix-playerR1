@@ -61,6 +61,9 @@ lv_obj_t *medialist_albums_screen;
 // The pool: the rows on screen at the tallest panel and the shortest row --
 // (800 - 44) / 82, nine and a bit -- plus one above and one below.
 #define ROW_POOL 12
+#define ALBUM_GRID_COLUMNS 4
+#define ALBUM_GRID_GAP 4
+#define ALBUM_GRID_POOL 32
 
 // How many rows are held in RAM for a query-backed list: the twelve on screen
 // plus enough either side that a flick does not fetch on every frame. At about
@@ -210,6 +213,18 @@ typedef struct {
 #define PANEL_BACK_DEPTH 6
 
 // Everything one of the two screens owns.
+typedef struct {
+	lv_obj_t *box;
+	lv_obj_t *img;
+	lv_obj_t *label;
+	panel_t *panel;
+	int index;
+	cover_image_t thumb;
+	bool has_thumb;
+	bool thumb_requested;
+	char thumb_path[512];
+} grid_tile_t;
+
 struct panel {
 	lv_obj_t *screen;
 	lv_obj_t *title_label;
@@ -231,6 +246,8 @@ struct panel {
 	gui_config_t *cfg;	   // kept for the heading, which is re-measured per list
 	int row_h;			   // the rows' height for the list now open (sx_row_height())
 	row_t rows[ROW_POOL];
+	bool grid;
+	grid_tile_t *grid_tiles;
 
 	// A list is either a query -- which is held as a handle over its row ids,
 	// four bytes a row, with the rows themselves read back a windowful at a
@@ -826,9 +843,21 @@ static int disc_heads_through(const panel_t *p, int index) {
 // open even if "Large rows" is switched in the meantime.
 static int row_pitch(const panel_t *p) { return (p->row_h > 0 ? p->row_h : SX_ROW_H) + SX_ROW_GAP; }
 
+static int grid_size(const panel_t *p) {
+	int width = p->cfg->screen_width - 2 * p->cfg->padding;
+	return (width - (ALBUM_GRID_COLUMNS - 1) * ALBUM_GRID_GAP) / ALBUM_GRID_COLUMNS;
+}
+
+static int grid_pitch(const panel_t *p) { return grid_size(p) + ALBUM_GRID_GAP; }
+
 // The top of row `index` on the page. `index` may be p->count: the end of the
 // last row, gap included.
-static int row_y(const panel_t *p, int index) { return p->head_height + index * row_pitch(p) + disc_heads_through(p, index) * DISC_HEAD_PITCH; }
+static int row_y(const panel_t *p, int index) {
+	if (p->grid) {
+		return p->head_height + (index / ALBUM_GRID_COLUMNS) * grid_pitch(p);
+	}
+	return p->head_height + index * row_pitch(p) + disc_heads_through(p, index) * DISC_HEAD_PITCH;
+}
 
 // The row whose top is at or above `y`: the one a viewport starting at `y`
 // opens on, or the one under a finger at `y`. Clamped to the list.
@@ -837,7 +866,10 @@ static int row_at_y(const panel_t *p, int y) {
 		return 0;
 	}
 	int index;
-	if (p->disc_count == 0) {
+	if (p->grid) {
+		int rel = y - p->head_height;
+		index = (rel > 0 ? rel : 0) / grid_pitch(p) * ALBUM_GRID_COLUMNS;
+	} else if (p->disc_count == 0) {
 		index = y < p->head_height ? 0 : (y - p->head_height) / row_pitch(p);
 	} else {
 		int lo = 0;
@@ -856,7 +888,12 @@ static int row_at_y(const panel_t *p, int y) {
 }
 
 // The height of everything the list scrolls over.
-static int body_height(const panel_t *p) { return p->count > 0 ? row_y(p, p->count) : p->head_height + row_pitch(p); }
+static int body_height(const panel_t *p) {
+	if (p->grid && p->count > 0) {
+		return row_y(p, p->count + ALBUM_GRID_COLUMNS - 1) - ALBUM_GRID_GAP;
+	}
+	return p->count > 0 ? row_y(p, p->count) : p->head_height + row_pitch(p);
+}
 
 // One album's tracks, read from the index: the one list that can have a head
 // and disc headings.
@@ -1780,8 +1817,149 @@ static bool row_on_screen(const panel_t *p, const row_t *row) {
 	return top + p->row_h > scroll && top < scroll + lv_obj_get_height(p->list);
 }
 
+static void grid_drop_tile(panel_t *p, grid_tile_t *tile) {
+	int slot = COVERLOADER_ALBUM_GRID_BASE + (int)(tile - p->grid_tiles);
+	coverloader_release(slot);
+	if (tile->has_thumb) {
+		lv_image_set_src(tile->img, NULL);
+		cover_free(&tile->thumb);
+		tile->has_thumb = false;
+	}
+	tile->thumb_requested = false;
+	tile->thumb_path[0] = '\0';
+}
+
+static void grid_tile_clicked_cb(lv_event_t *e) {
+	if (player_sheet_drag_active() || switcher_back_drag_active()) {
+		return;
+	}
+	grid_tile_t *tile = lv_event_get_user_data(e);
+	if (!tile || !tile->panel || tile->index < 0 || tile->index >= tile->panel->count) {
+		return;
+	}
+	panel_t *p = tile->panel;
+	const char *name = NULL;
+	if (!row_at(p, tile->index, &name, NULL) || !name || !name[0]) {
+		return;
+	}
+	char name_copy[256];
+	snprintf(name_copy, sizeof(name_copy), "%s", name);
+	medialist_open(name_copy, LIBRARY_LIST_TRACKS, LIBRARY_FILTER_ALBUM, name_copy);
+}
+
+static void grid_ensure_tiles(panel_t *p) {
+	if (p->grid_tiles || !p->body) {
+		return;
+	}
+	p->grid_tiles = calloc(ALBUM_GRID_POOL, sizeof(*p->grid_tiles));
+	if (!p->grid_tiles) {
+		return;
+	}
+	int size = grid_size(p);
+	for (int i = 0; i < ALBUM_GRID_POOL; i++) {
+		grid_tile_t *t = &p->grid_tiles[i];
+		t->panel = p;
+		t->index = -1;
+		t->box = lv_obj_create(p->body);
+		lv_obj_remove_style_all(t->box);
+		lv_obj_set_size(t->box, size, size);
+		lv_obj_set_style_radius(t->box, 8, 0);
+		lv_obj_set_style_clip_corner(t->box, true, 0);
+		lv_obj_add_style(t->box, &sx_style_surface, 0);
+		lv_obj_set_clickable(t->box, true);
+		lv_obj_set_scrollable(t->box, false);
+		lv_obj_set_event_bubble(t->box, true);
+		lv_obj_set_hidden(t->box, true);
+		lv_obj_add_event_cb(t->box, grid_tile_clicked_cb, LV_EVENT_CLICKED, t);
+
+		t->img = lv_image_create(t->box);
+		lv_obj_set_size(t->img, size, size);
+		lv_obj_center(t->img);
+		lv_obj_set_hidden(t->img, true);
+
+		t->label = lv_label_create(t->box);
+		lv_obj_add_style(t->label, &sx_style_text2, 0);
+		lv_obj_set_style_text_font(t->label, &font_ui_16, 0);
+		lv_obj_set_width(t->label, size - 8);
+		lv_obj_set_style_text_align(t->label, LV_TEXT_ALIGN_CENTER, 0);
+		lv_label_set_long_mode(t->label, LV_LABEL_LONG_DOT);
+		lv_obj_center(t->label);
+	}
+}
+
+static void grid_bind(panel_t *p, grid_tile_t *tile, int index) {
+	if (index < 0 || index >= p->count) {
+		if (tile->index != -1) {
+			grid_drop_tile(p, tile);
+			tile->index = -1;
+		}
+		lv_obj_set_hidden(tile->box, true);
+		return;
+	}
+	if (tile->index == index) {
+		lv_obj_set_pos(tile->box, (index % ALBUM_GRID_COLUMNS) * grid_pitch(p), row_y(p, index));
+		lv_obj_set_hidden(tile->box, false);
+		return;
+	}
+	const char *name = NULL;
+	const char *path = NULL;
+	if (!row_at(p, index, &name, &path)) {
+		lv_obj_set_hidden(tile->box, true);
+		return;
+	}
+	int size = grid_size(p);
+	tile->index = index;
+	lv_obj_set_size(tile->box, size, size);
+	lv_obj_set_pos(tile->box, (index % ALBUM_GRID_COLUMNS) * grid_pitch(p), row_y(p, index));
+	lv_obj_set_hidden(tile->box, false);
+
+	char shown[sizeof(((winrow_t *)0)->name)];
+	library_album_title(name, shown, sizeof(shown));
+	lv_label_set_text(tile->label, shown);
+
+	if (!path || strcmp(tile->thumb_path, path) != 0) {
+		grid_drop_tile(p, tile);
+		lv_obj_set_hidden(tile->img, true);
+		lv_obj_set_hidden(tile->label, false);
+		if (path && path[0]) {
+			snprintf(tile->thumb_path, sizeof(tile->thumb_path), "%s", path);
+			int slot = COVERLOADER_ALBUM_GRID_BASE + (int)(tile - p->grid_tiles);
+			coverloader_request(slot, path, size);
+			tile->thumb_requested = true;
+		}
+	}
+}
+
 static void thumbs_update(panel_t *p) {
 	if (!p->list || p->count <= 0) {
+		return;
+	}
+	if (p->grid && p->grid_tiles) {
+		bool pending = false;
+		for (int i = 0; i < ALBUM_GRID_POOL; i++) {
+			grid_tile_t *tile = &p->grid_tiles[i];
+			if (tile->index < 0 || !tile->thumb_requested || tile->has_thumb) {
+				continue;
+			}
+			int slot = COVERLOADER_ALBUM_GRID_BASE + i;
+			cover_image_t img;
+			bool finished = false;
+			if (coverloader_take(slot, &img, &finished)) {
+				tile->thumb = img;
+				tile->thumb.dsc.data = tile->thumb.pixels;
+				tile->has_thumb = true;
+				lv_image_set_src(tile->img, &tile->thumb.dsc);
+				lv_obj_set_hidden(tile->img, false);
+				lv_obj_set_hidden(tile->label, true);
+			} else if (!finished) {
+				pending = true;
+			} else {
+				tile->thumb_requested = false;
+			}
+		}
+		if (pending) {
+			lv_timer_resume(thumb_timer);
+		}
 		return;
 	}
 	// Nothing touches the card while the list moves under a finger or flies
@@ -1869,6 +2047,45 @@ static void covers_changed(void) {
 
 static void window_update(panel_t *p) {
 	panel_refresh_stale(p);
+
+	if (p->grid) {
+		for (int i = 0; i < ROW_POOL; i++) {
+			row_bind(p, &p->rows[i], -1);
+		}
+		grid_ensure_tiles(p);
+		if (!p->grid_tiles) {
+			return;
+		}
+		if (p->count == 0) {
+			for (int i = 0; i < ALBUM_GRID_POOL; i++) {
+				grid_bind(p, &p->grid_tiles[i], -1);
+			}
+			return;
+		}
+		int scroll = lv_obj_get_scroll_y(p->list);
+		if (scroll < 0) {
+			scroll = 0;
+		}
+		int first = (row_at_y(p, scroll) / ALBUM_GRID_COLUMNS) * ALBUM_GRID_COLUMNS - ALBUM_GRID_COLUMNS;
+		if (first + ALBUM_GRID_POOL > p->count) {
+			first = ((p->count - ALBUM_GRID_POOL) / ALBUM_GRID_COLUMNS) * ALBUM_GRID_COLUMNS;
+		}
+		if (first < 0) {
+			first = 0;
+		}
+		for (int i = 0; i < ALBUM_GRID_POOL; i++) {
+			int index = first + i;
+			grid_bind(p, &p->grid_tiles[index % ALBUM_GRID_POOL], index < p->count ? index : -1);
+		}
+		thumbs_update(p);
+		return;
+	}
+
+	if (p->grid_tiles) {
+		for (int i = 0; i < ALBUM_GRID_POOL; i++) {
+			grid_bind(p, &p->grid_tiles[i], -1);
+		}
+	}
 
 	if (p->count == 0) {
 		for (int i = 0; i < ROW_POOL; i++) {
@@ -4769,6 +4986,7 @@ void medialist_open(const char *title, library_list_t kind, library_filter_t fil
 	panel_note_step(p, signature);
 
 	p->kind = kind;
+	p->grid = (kind == LIBRARY_LIST_ALBUMS && config_get_bool("library", "album_grid", true));
 	// A playlist is a query like any other, and the query's value is its
 	// name -- which is also what the ellipsis needs to know to offer taking a
 	// track out of it.
@@ -4865,6 +5083,12 @@ void medialist_open(const char *title, library_list_t kind, library_filter_t fil
 	for (int i = 0; i < ROW_POOL; i++) {
 		row_drop_thumb(p, &p->rows[i]);
 		p->rows[i].index = -2; // force a rebind (indices may look unchanged)
+	}
+	if (p->grid_tiles) {
+		for (int i = 0; i < ALBUM_GRID_POOL; i++) {
+			grid_drop_tile(p, &p->grid_tiles[i]);
+			p->grid_tiles[i].index = -2;
+		}
 	}
 
 	model_clear(p);
