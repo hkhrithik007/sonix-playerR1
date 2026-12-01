@@ -79,9 +79,9 @@ bool display_rotation_supported(void);
 bool display_get_rotated(void);
 void display_set_rotated(bool rotated);
 
-// Stage visualiser frames in RAM and pace hardware page flips while the
-// visualiser is open. Call on the UI thread.
-void display_set_visualiser_presentation(bool enabled);
+// Pace page flips for the visualisers and optionally quarter-turn the panel.
+// Call on the UI thread.
+bool display_set_presentation(bool paced, bool landscape);
 
 // A copy of what is on screen right now, in RGB565, for screenshots. Lives in
 // main.c for the same reason as the three above: only the framebuffer owner

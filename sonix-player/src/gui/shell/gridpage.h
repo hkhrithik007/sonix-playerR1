@@ -33,6 +33,9 @@ typedef struct {
 // the tiles themselves.
 // `clear_corner_buttons` starts the grid below the floating back button and
 // any icon in the opposite corner, so the cards never sit under them.
+int gridpage_card_radius(void);
+const lv_image_dsc_t *gridpage_tile_icon(const lv_image_dsc_t *icon, bool simple);
+
 // Repaints one tile in place: its picture and its caption, so a page whose
 // tiles change does not have to build its grid again.
 void gridpage_set_tile(lv_obj_t *grid, int index, const lv_image_dsc_t *icon, const char *label);

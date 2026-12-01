@@ -16,7 +16,7 @@ lv_obj_t *musictiles_screen;
 // ---------------------------------------------------------------------------
 // Two lists on one canvas
 //
-// The control centre's page, for the Music page's tiles: the tiles on the page
+// The tile editor for Music and More: the tiles on the page
 // on top, in their order, the ones left out underneath, a heading each. Each
 // row carries the tile's picture, at half size, and its name.
 //
@@ -61,115 +61,90 @@ typedef struct {
 	lv_obj_t *grip;
 } entry_t;
 
-static lv_obj_t *page;
-static lv_obj_t *body;
-static lv_obj_t *in_use_count;
-static lv_obj_t *others_heading;
-static lv_obj_t *drop_line;
-static entry_t entries[MUSIC_TILE_COUNT];
-
-// Which tile each row is showing. The first music_tiles_in_use_count() rows
-// are the page's, the rest the ones left out. Rebuilt at every repaint, so the
-// drag reads them rather than a number baked in at build time.
-static music_tile_t row_button[MUSIC_TILE_COUNT];
-static int row_count;
-
-// The row being carried, or -1.
-static int drag_row = -1;
-static bool drag_moved;
-static lv_point_t drag_from;
-
-static void refresh(void);
-static void refresh_async(void *unused);
-
-// Where each part of the canvas starts. The second heading follows the first
-// list, so both move as tiles cross between them.
-static int in_use_top(void) { return HEADING_H; }
-
-static int others_heading_y(void) {
-	int n = music_tiles_in_use_count();
-	return in_use_top() + (n < LIST_MIN_ROWS ? LIST_MIN_ROWS : n) * ROW_PITCH + 8;
-}
-
-static int others_top(void) { return others_heading_y() + HEADING_H; }
-
-static void refresh(void) {
-	int in_n = music_tiles_in_use_count();
-	int out_n = music_tiles_hidden_count();
-	row_count = 0;
-
-	for (int i = 0; i < in_n && row_count < MUSIC_TILE_COUNT; i++, row_count++) {
-		row_button[row_count] = music_tiles_in_use_at(i);
-		lv_obj_set_y(entries[row_count].row, in_use_top() + i * ROW_PITCH);
-	}
-	for (int i = 0; i < out_n && row_count < MUSIC_TILE_COUNT; i++, row_count++) {
-		row_button[row_count] = music_tiles_hidden_at(i);
-		lv_obj_set_y(entries[row_count].row, others_top() + i * ROW_PITCH);
-	}
-
-	for (int i = 0; i < MUSIC_TILE_COUNT; i++) {
-		if (i >= row_count) {
-			lv_obj_set_hidden(entries[i].row, true);
-			continue;
-		}
-		lv_obj_set_hidden(entries[i].row, false);
-		lv_image_set_src(entries[i].icon, music_tile_icon(row_button[i]));
-		lv_label_set_text(entries[i].name, tr(music_tile_tag(row_button[i])));
-	}
-
-	lv_label_set_text_fmt(in_use_count, "%d/%d", in_n, MUSIC_TILE_COUNT);
-	lv_obj_set_y(others_heading, others_heading_y() + 10);
-
-	int rows_below = out_n < LIST_MIN_ROWS ? LIST_MIN_ROWS : out_n;
-	lv_obj_set_height(body, others_top() + rows_below * ROW_PITCH + 8);
-}
-
-static void refresh_async(void *unused) {
-	(void)unused;
-	refresh();
-}
-
-// ---------------------------------------------------------------------------
-// Carrying a row
-// ---------------------------------------------------------------------------
-
-// Where a row would land if the finger lifted at `point`: which list, and the
-// gap it would go into, counted with the carried row still in its place.
 typedef struct {
-	bool in_use;
+	tile_order_t *order;
+	lv_obj_t *page, *body, *in_use_count, *drop_line;
+	lv_obj_t *headings[TILE_GROUP_COUNT];
+	tile_group_t groups[TILE_GROUP_COUNT];
+	int group_count;
+	int tops[TILE_GROUP_COUNT];
+	entry_t entries[TILE_ORDER_MAX];
+	int row_button[TILE_ORDER_MAX];
+	tile_group_t row_group[TILE_ORDER_MAX];
+	int row_position[TILE_ORDER_MAX];
+	int row_count;
+	int drag_row;
+	bool drag_moved;
+	lv_point_t drag_from;
+} tile_editor_t;
+
+static void refresh(tile_editor_t *editor) {
+	editor->row_count = 0;
+	int y = 0;
+	for (int i = 0; i < editor->group_count; i++) {
+		tile_group_t group = editor->groups[i];
+		int count = tile_order_count(editor->order, group);
+		lv_obj_set_y(editor->headings[group], y + 10);
+		y += HEADING_H;
+		editor->tops[group] = y;
+		for (int position = 0; position < count; position++) {
+			int row = editor->row_count++;
+			editor->row_button[row] = tile_order_at(editor->order, group, position);
+			editor->row_group[row] = group;
+			editor->row_position[row] = position;
+			lv_obj_set_y(editor->entries[row].row, y + position * ROW_PITCH);
+		}
+		y += LV_MAX(count, LIST_MIN_ROWS) * ROW_PITCH + 8;
+	}
+
+	bool simple = theme_get_mode() == THEME_MODE_SIMPLE_DARK;
+	for (int i = 0; i < editor->row_count; i++) {
+		const grid_entry_t *tile = &editor->order->choices[editor->row_button[i]].entry;
+		lv_image_set_src(editor->entries[i].icon, gridpage_tile_icon(tile->icon, simple));
+		lv_label_set_text(editor->entries[i].name, tr(tile->label));
+	}
+
+	bool has_home = editor->order->default_home != NULL;
+	tile_group_t first = editor->groups[0];
+	lv_label_set_text_fmt(editor->in_use_count, "%d/%d", tile_order_count(editor->order, first),
+						  has_home ? HOME_TILE_LIMIT : editor->order->count);
+	lv_obj_set_height(editor->body, y);
+}
+
+static void refresh_async(void *data) {
+	refresh(data);
+}
+
+typedef struct {
+	tile_group_t group;
 	int at;
 } target_t;
 
-static target_t target_at(lv_point_t point) {
+static target_t target_at(tile_editor_t *editor, int row, lv_point_t point) {
 	lv_area_t area;
-	lv_obj_get_coords(body, &area);
+	lv_obj_get_coords(editor->body, &area);
 	int y = point.y - area.y1;
-
-	target_t t;
-	t.in_use = y < others_heading_y();
-	int top = t.in_use ? in_use_top() : others_top();
-	int count = t.in_use ? music_tiles_in_use_count() : music_tiles_hidden_count();
-	t.at = (y - top + ROW_PITCH / 2) / ROW_PITCH;
-	if (t.at < 0) {
-		t.at = 0;
+	tile_group_t group = editor->groups[0];
+	for (int i = 1; i < editor->group_count; i++) {
+		tile_group_t next = editor->groups[i];
+		if (y < editor->tops[next] - HEADING_H) break;
+		group = next;
 	}
-	if (t.at > count) {
-		t.at = count;
-	}
-	return t;
+	int count = tile_order_count(editor->order, group);
+	bool replace = group == TILE_HOME && editor->row_group[row] != TILE_HOME && count == HOME_TILE_LIMIT;
+	int at = (y - editor->tops[group] + (replace ? 0 : ROW_PITCH / 2)) / ROW_PITCH;
+	return (target_t){group, LV_CLAMP(0, at, count - replace)};
 }
 
-// The accent rule in the gap a drop would go into. On the canvas, so it
-// scrolls with the rows.
-static void drop_line_show(target_t t) {
-	int top = t.in_use ? in_use_top() : others_top();
-	lv_obj_set_pos(drop_line, 0, top + t.at * ROW_PITCH - ROW_GAP / 2 - 2);
-	lv_obj_set_hidden(drop_line, false);
-	lv_obj_move_foreground(drop_line);
+static void drop_line_show(tile_editor_t *editor, target_t t) {
+	int y = editor->tops[t.group] + t.at * ROW_PITCH;
+	lv_obj_set_pos(editor->drop_line, 0, y - ROW_GAP / 2 - 2);
+	lv_obj_set_hidden(editor->drop_line, false);
+	lv_obj_move_foreground(editor->drop_line);
 }
 
-static void carried_look(int index, bool on) {
-	lv_obj_t *row = entries[index].row;
+static void carried_look(tile_editor_t *editor, int index, bool on) {
+	lv_obj_t *row = editor->entries[index].row;
 	lv_obj_set_style_border_width(row, on ? 2 : 0, 0);
 	if (on) {
 		lv_obj_set_style_border_color(row, theme()->accent, 0);
@@ -177,30 +152,19 @@ static void carried_look(int index, bool on) {
 	}
 }
 
-// The gap is counted with the carried row in place; once it is lifted out,
-// every gap below it in its own list is one earlier.
-static void drop(int index, target_t t) {
-	int in_n = music_tiles_in_use_count();
-	bool from_in_use = index < in_n;
-	int from = from_in_use ? index : index - in_n;
-	int at = t.at;
-	if (t.in_use == from_in_use && from < at) {
-		at--;
-	}
-	if (t.in_use == from_in_use && at == from) {
-		return;
-	}
-	if (t.in_use) {
-		music_tiles_move_in_use(row_button[index], at);
-	} else if (!music_tiles_move_hidden(row_button[index], at)) {
+static void drop(tile_editor_t *editor, int index, target_t t) {
+	int from = editor->row_position[index];
+	bool same = t.group == editor->row_group[index];
+	int at = t.at - (same && from < t.at);
+	if ((!same || at != from) && !tile_order_move(editor->order, editor->row_button[index], t.group, at)) {
 		toast_error("musictiles_keep_one");
 	}
 }
 
 // The page follows the finger when a held row reaches either end of it.
-static void edge_scroll(lv_point_t point) {
+static void edge_scroll(tile_editor_t *editor, lv_point_t point) {
 	lv_area_t view;
-	lv_obj_get_coords(page, &view);
+	lv_obj_get_coords(editor->page, &view);
 	int step = 0;
 	if (point.y < view.y1 + EDGE_PX) {
 		step = -EDGE_STEP;
@@ -210,16 +174,17 @@ static void edge_scroll(lv_point_t point) {
 	if (step == 0) {
 		return;
 	}
-	int scroll = lv_obj_get_scroll_y(page);
-	int limit = scroll + lv_obj_get_scroll_bottom(page);
+	int scroll = lv_obj_get_scroll_y(editor->page);
+	int limit = scroll + lv_obj_get_scroll_bottom(editor->page);
 	int wanted = scroll + step;
 	wanted = wanted < 0 ? 0 : (wanted > limit ? limit : wanted);
 	if (wanted != scroll) {
-		lv_obj_scroll_to_y(page, wanted, LV_ANIM_OFF);
+		lv_obj_scroll_to_y(editor->page, wanted, LV_ANIM_OFF);
 	}
 }
 
 static void drag_cb(lv_event_t *e) {
+	tile_editor_t *editor = lv_event_get_user_data(e);
 	lv_event_code_t code = lv_event_get_code(e);
 	lv_obj_t *grip = lv_event_get_current_target(e);
 
@@ -230,48 +195,48 @@ static void drag_cb(lv_event_t *e) {
 	}
 
 	if (code == LV_EVENT_PRESSED) {
-		drag_row = -1;
-		for (int i = 0; i < row_count; i++) {
-			if (entries[i].grip == grip) {
-				drag_row = i;
+		editor->drag_row = -1;
+		for (int i = 0; i < editor->row_count; i++) {
+			if (editor->entries[i].grip == grip) {
+				editor->drag_row = i;
 			}
 		}
-		if (drag_row < 0) {
+		if (editor->drag_row < 0) {
 			return;
 		}
-		drag_moved = false;
-		drag_from = point;
-		carried_look(drag_row, true);
+		editor->drag_moved = false;
+		editor->drag_from = point;
+		carried_look(editor, editor->drag_row, true);
 		return;
 	}
 
-	if (drag_row < 0) {
+	if (editor->drag_row < 0) {
 		return;
 	}
 
 	if (code == LV_EVENT_PRESSING) {
-		edge_scroll(point);
-		if (LV_ABS(point.y - drag_from.y) > DROP_MIN_TRAVEL || LV_ABS(point.x - drag_from.x) > DROP_MIN_TRAVEL) {
-			drag_moved = true;
+		edge_scroll(editor, point);
+		if (LV_ABS(point.y - editor->drag_from.y) > DROP_MIN_TRAVEL || LV_ABS(point.x - editor->drag_from.x) > DROP_MIN_TRAVEL) {
+			editor->drag_moved = true;
 		}
-		if (drag_moved) {
-			drop_line_show(target_at(point));
+		if (editor->drag_moved) {
+			drop_line_show(editor, target_at(editor, editor->drag_row, point));
 		}
 		return;
 	}
 
 	if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
-		int index = drag_row;
-		drag_row = -1;
-		lv_obj_set_hidden(drop_line, true);
-		carried_look(index, false);
+		int index = editor->drag_row;
+		editor->drag_row = -1;
+		lv_obj_set_hidden(editor->drop_line, true);
+		carried_look(editor, index, false);
 
-		if (code == LV_EVENT_RELEASED && drag_moved) {
-			drop(index, target_at(point));
+		if (code == LV_EVENT_RELEASED && editor->drag_moved) {
+			drop(editor, index, target_at(editor, index, point));
 		}
 		// Not here: the repaint rebinds the very row whose release is being
 		// handled. It waits for the event to unwind.
-		lv_async_call(refresh_async, NULL);
+		lv_async_call(refresh_async, editor);
 	}
 }
 
@@ -280,8 +245,7 @@ static void drag_cb(lv_event_t *e) {
 // ---------------------------------------------------------------------------
 
 static void loaded_cb(lv_event_t *e) {
-	(void)e;
-	refresh();
+	refresh(lv_event_get_user_data(e));
 }
 
 static lv_obj_t *make_heading(lv_obj_t *parent, const char *tag, int y) {
@@ -293,8 +257,8 @@ static lv_obj_t *make_heading(lv_obj_t *parent, const char *tag, int y) {
 	return label;
 }
 
-static void make_row(entry_t *entry, int width) {
-	lv_obj_t *row = lv_obj_create(body);
+static void make_row(tile_editor_t *editor, entry_t *entry, int width) {
+	lv_obj_t *row = lv_obj_create(editor->body);
 	lv_obj_set_size(row, width, ROW_HEIGHT);
 	lv_obj_set_x(row, 0);
 	lv_obj_add_style(row, &theme_style_card, 0);
@@ -338,6 +302,7 @@ static void make_row(entry_t *entry, int width) {
 	lv_obj_set_scroll_chain_ver(entry->grip, false);
 	lv_obj_set_scroll_chain_hor(entry->grip, false);
 	lv_obj_set_clickable(entry->grip, true);
+	lv_obj_set_press_lock(entry->grip, true);
 
 	lv_obj_t *grip_icon = lv_image_create(entry->grip);
 	lv_image_set_src(grip_icon, &icon_grip);
@@ -345,57 +310,75 @@ static void make_row(entry_t *entry, int width) {
 	lv_obj_set_style_image_recolor_opa(grip_icon, LV_OPA_COVER, 0);
 	lv_obj_center(grip_icon);
 
-	lv_obj_add_event_cb(entry->grip, drag_cb, LV_EVENT_PRESSED, NULL);
-	lv_obj_add_event_cb(entry->grip, drag_cb, LV_EVENT_PRESSING, NULL);
-	lv_obj_add_event_cb(entry->grip, drag_cb, LV_EVENT_RELEASED, NULL);
-	lv_obj_add_event_cb(entry->grip, drag_cb, LV_EVENT_PRESS_LOST, NULL);
+	lv_obj_add_event_cb(entry->grip, drag_cb, LV_EVENT_PRESSED, editor);
+	lv_obj_add_event_cb(entry->grip, drag_cb, LV_EVENT_PRESSING, editor);
+	lv_obj_add_event_cb(entry->grip, drag_cb, LV_EVENT_RELEASED, editor);
+	lv_obj_add_event_cb(entry->grip, drag_cb, LV_EVENT_PRESS_LOST, editor);
 }
 
-void musictiles_init(gui_config_t *cfg) {
-	musictiles_screen = lv_obj_create(NULL);
-	lv_obj_add_style(musictiles_screen, &theme_style_screen, 0);
+lv_obj_t *tile_editor_create(gui_config_t *cfg, tile_order_t *order, const char *title) {
+	lv_obj_t *screen = lv_obj_create(NULL);
+	tile_editor_t *editor = lv_malloc_zeroed(sizeof(*editor));
+	if (!editor) {
+		lv_obj_delete(screen);
+		return NULL;
+	}
+	editor->order = order;
+	editor->drag_row = -1;
+	lv_obj_add_style(screen, &theme_style_screen, 0);
 
-	page = settingsrow_page(musictiles_screen, cfg, "musicsettings_rearrange_main_page");
+	editor->page = settingsrow_page(screen, cfg, title);
 	// No buttons in the corner, so the heading may run to the edge: the name
 	// of the page is long in every language.
-	settingsrow_title_corner_slots(settingsrow_page_title(musictiles_screen), cfg, 0);
+	settingsrow_title_corner_slots(settingsrow_page_title(screen), cfg, 0);
 
 	int width = cfg->screen_width - 2 * cfg->padding;
 
-	body = lv_obj_create(page);
-	lv_obj_set_width(body, width);
-	lv_obj_set_height(body, ROW_PITCH);
-	lv_obj_set_style_bg_opa(body, 0, 0);
-	lv_obj_set_style_border_width(body, 0, 0);
-	lv_obj_set_style_pad_all(body, 0, 0);
-	lv_obj_set_scrollable(body, false);
+	editor->body = lv_obj_create(editor->page);
+	lv_obj_set_width(editor->body, width);
+	lv_obj_set_height(editor->body, ROW_PITCH);
+	lv_obj_set_style_bg_opa(editor->body, 0, 0);
+	lv_obj_set_style_border_width(editor->body, 0, 0);
+	lv_obj_set_style_pad_all(editor->body, 0, 0);
+	lv_obj_set_scrollable(editor->body, false);
 
-	make_heading(body, "in_use", 0);
-	others_heading = make_heading(body, "controlcentre_not_in_use", 0);
+	if (order->default_home) {
+		editor->groups[editor->group_count++] = TILE_HOME;
+		editor->headings[TILE_HOME] = make_heading(editor->body, "home", 0);
+	}
+	editor->groups[editor->group_count++] = TILE_VISIBLE;
+	editor->groups[editor->group_count++] = TILE_HIDDEN;
+	editor->headings[TILE_VISIBLE] = make_heading(editor->body, order->default_home ? "more" : "in_use", 0);
+	editor->headings[TILE_HIDDEN] = make_heading(editor->body, "controlcentre_not_in_use", 0);
 
 	// How many of the tiles are on the page, level with the first heading.
-	in_use_count = lv_label_create(body);
-	lv_obj_add_style(in_use_count, &theme_style_text_dim, 0);
-	lv_obj_set_style_text_font(in_use_count, &font_ui_22, 0);
-	lv_obj_align(in_use_count, LV_ALIGN_TOP_RIGHT, -4, 10);
+	editor->in_use_count = lv_label_create(editor->body);
+	lv_obj_add_style(editor->in_use_count, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_font(editor->in_use_count, &font_ui_22, 0);
+	lv_obj_align(editor->in_use_count, LV_ALIGN_TOP_RIGHT, -4, 10);
 
-	for (int i = 0; i < MUSIC_TILE_COUNT; i++) {
-		make_row(&entries[i], width);
+	for (int i = 0; i < editor->order->count; i++) {
+		make_row(editor, &editor->entries[i], width);
 	}
 
-	drop_line = lv_obj_create(body);
-	lv_obj_set_size(drop_line, width, 4);
-	lv_obj_set_scrollable(drop_line, false);
-	lv_obj_set_clickable(drop_line, false);
-	lv_obj_set_style_border_width(drop_line, 0, 0);
-	lv_obj_set_style_shadow_width(drop_line, 0, 0);
-	lv_obj_set_style_pad_all(drop_line, 0, 0);
-	lv_obj_add_style(drop_line, &theme_style_accent_bg, 0);
-	lv_obj_set_style_radius(drop_line, 2, 0);
-	lv_obj_set_hidden(drop_line, true);
+	editor->drop_line = lv_obj_create(editor->body);
+	lv_obj_set_size(editor->drop_line, width, 4);
+	lv_obj_set_scrollable(editor->drop_line, false);
+	lv_obj_set_clickable(editor->drop_line, false);
+	lv_obj_set_style_border_width(editor->drop_line, 0, 0);
+	lv_obj_set_style_shadow_width(editor->drop_line, 0, 0);
+	lv_obj_set_style_pad_all(editor->drop_line, 0, 0);
+	lv_obj_add_style(editor->drop_line, &theme_style_accent_bg, 0);
+	lv_obj_set_style_radius(editor->drop_line, 2, 0);
+	lv_obj_set_hidden(editor->drop_line, true);
 
-	lv_obj_add_event_cb(musictiles_screen, loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
-	switcher_attach_back_gesture(musictiles_screen);
+	lv_obj_add_event_cb(screen, loaded_cb, LV_EVENT_SCREEN_LOADED, editor);
+	switcher_attach_back_gesture(screen);
 
-	refresh();
+	refresh(editor);
+	return screen;
+}
+
+void musictiles_init(gui_config_t *cfg) {
+	musictiles_screen = tile_editor_create(cfg, &music_tile_order, "musicsettings_rearrange_main_page");
 }

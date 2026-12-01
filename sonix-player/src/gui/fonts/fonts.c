@@ -46,6 +46,7 @@ static const char *const FONT_BOLD_FILES[] = FACE_FILES("bold");
 // Optional prototype faces are supplied by the local firmware build.
 static const char *const FONT_UI_REGULAR_FILES[] = FACE_FILES("ui-regular");
 static const char *const FONT_UI_SEMIBOLD_FILES[] = FACE_FILES("ui-semibold");
+static const char *const CASSETTE_FONT_FILES[] = FACE_FILES("caveat");
 
 // The scripts MiSans has no letters for, one face each, chained behind the
 // main face so they only answer for what it lacks. The bold file is optional:
@@ -118,6 +119,7 @@ lv_font_t font_ui_32;
 lv_font_t font_ui_32_bold;
 lv_font_t font_ui_34_bold;
 lv_font_t font_ui_36_bold;
+lv_font_t font_ui_48;
 lv_font_t font_ui_64_bold;
 lv_font_t font_ui_72;
 
@@ -137,6 +139,7 @@ static const ui_font_t ui_fonts[] = {
 	{&font_ui_26, 26, false},
 	{&font_ui_28, 28, false},
 	{&font_ui_32, 32, false},
+	{&font_ui_48, 48, false},
 	{&font_ui_72, 72, false},
 	{&font_ui_20_bold, 20, true},
 	{&font_ui_22_bold, 22, true},
@@ -208,6 +211,47 @@ static lv_font_t *open_face(const char *path, int size) {
 	}
 	return lv_freetype_font_create(path, LV_FREETYPE_FONT_RENDER_MODE_BITMAP, (uint32_t)size,
 								   LV_FREETYPE_FONT_STYLE_NORMAL);
+}
+
+const lv_font_t *fonts_stopwatch_readout(void) {
+	static const char *const files[] = FACE_FILES("stopwatch-mplus-u");
+	static lv_font_t *face;
+	if (!face) {
+		const char *file = first_present(files);
+		if (file) face = open_face(file, 70);
+	}
+	return face ? face : &font_ui_64_bold;
+}
+
+const lv_font_t *fonts_soundfield(void) {
+	static const char *const files[] = FACE_FILES("soundfield-mplus-u");
+	static lv_font_t *face;
+	if (!face) {
+		const char *file = first_present(files);
+		if (file) face = open_face(file, 14);
+	}
+	return face ? face : &font_ui_14;
+}
+
+const lv_font_t *fonts_cassette_label(bool title) {
+	static lv_font_t *title_face, *artist_face;
+	static bool tried;
+	if (!tried) {
+		tried = true;
+		const char *file = first_present(CASSETTE_FONT_FILES);
+		if (file) {
+			title_face = open_face(file, 48);
+			artist_face = open_face(file, 30);
+			if (title_face) {
+				title_face->fallback = &font_ui_36_bold;
+			}
+			if (artist_face) {
+				artist_face->fallback = &font_ui_24;
+			}
+		}
+	}
+	return title ? (title_face ? title_face : &font_ui_36_bold) :
+				   (artist_face ? artist_face : &font_ui_24);
 }
 
 // LVGL's FreeType lookup, which every face starts with. A raised face goes

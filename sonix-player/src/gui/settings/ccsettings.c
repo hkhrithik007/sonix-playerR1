@@ -57,6 +57,7 @@ lv_obj_t *ccsettings_screen;
 typedef struct {
 	lv_obj_t *row;
 	lv_obj_t *icon;
+	lv_obj_t *icon_text;
 	lv_obj_t *name;
 	lv_obj_t *grip;
 } entry_t;
@@ -113,7 +114,10 @@ static void refresh(void) {
 			continue;
 		}
 		lv_obj_set_hidden(entries[i].row, false);
-		lv_image_set_src(entries[i].icon, quickpanel_button_icon(row_button[i]));
+		const lv_image_dsc_t *glyph = quickpanel_button_icon(row_button[i]);
+		lv_image_set_src(entries[i].icon, glyph);
+		lv_obj_set_hidden(entries[i].icon, !glyph);
+		lv_obj_set_hidden(entries[i].icon_text, row_button[i] != QP_BTN_SOUNDFIELD);
 		lv_label_set_text(entries[i].name, tr(quickpanel_button_tag(row_button[i])));
 	}
 
@@ -314,6 +318,15 @@ static void make_row(entry_t *entry, int width) {
 	lv_obj_add_style(entry->icon, &theme_style_icon, 0);
 	lv_obj_set_style_image_recolor_opa(entry->icon, LV_OPA_COVER, 0);
 	lv_obj_center(entry->icon);
+
+	lv_obj_set_overflow_visible(box, true);
+	entry->icon_text = lv_label_create(box);
+	lv_label_set_text(entry->icon_text, "SOUND\nFIELD");
+	lv_obj_add_style(entry->icon_text, &theme_style_text, 0);
+	lv_obj_set_style_text_font(entry->icon_text, fonts_soundfield(), 0);
+	lv_obj_set_style_text_align(entry->icon_text, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_set_style_text_line_space(entry->icon_text, -2, 0);
+	lv_obj_center(entry->icon_text);
 
 	entry->name = lv_label_create(row);
 	lv_obj_add_style(entry->name, &theme_style_text, 0);

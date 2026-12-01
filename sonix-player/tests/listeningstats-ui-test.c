@@ -150,9 +150,15 @@ static void test_tick(lv_timer_t *timer) {
 		assert(lv_obj_get_x(rows[0].rank) == 16);
 		assert(lv_obj_get_x(rows[0].plays) + lv_obj_get_width(rows[0].plays) ==
 		       lv_obj_get_width(rows[0].box) - 16);
-		list_kind = STATS_ALBUMS;
-		lv_label_set_text(list_title, tr(kind_tags[list_kind]));
-		switch_screen(statslist_screen);
+		lv_obj_send_event(section_links[STATS_ARTISTS], LV_EVENT_CLICKED, NULL);
+		assert(lv_screen_active() == statslist_screen && list_kind == STATS_ARTISTS);
+		assert(rows[0].cache == cached && lv_image_get_src(rows[0].image) == &art_cache[cached].art.dsc);
+		assert(!lv_obj_is_hidden(rows[0].image));
+		back_btn_cb(NULL);
+		assert(lv_screen_active() == statspage_screen && rows[0].cache == cached &&
+		       !lv_obj_is_hidden(rows[0].image));
+		puts("PASS: Top Artists and Stats show thumbnails on entry with no period change");
+		lv_obj_send_event(section_links[STATS_ALBUMS], LV_EVENT_CLICKED, NULL);
 		puts("SHOT albums");
 		break;
 	case 2:

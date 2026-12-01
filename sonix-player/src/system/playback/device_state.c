@@ -263,7 +263,7 @@ void device_state_remember_flush(void) {
 	remember.have = true;
 }
 
-void device_state_get(device_state_t *out) {
+void device_state_get_playback(device_state_t *out) {
 	if (!out)
 		return;
 
@@ -334,7 +334,13 @@ void device_state_get(device_state_t *out) {
 
 		out->metadata = current_metadata;
 	}
+}
 
+void device_state_get(device_state_t *out) {
+	if (!out) {
+		return;
+	}
+	device_state_get_playback(out);
 	char *battery = read_battery_percent();
 	strncpy(out->battery_percent, battery ? battery : "!!", sizeof(out->battery_percent) - 1);
 	out->battery_percent[sizeof(out->battery_percent) - 1] = '\0';

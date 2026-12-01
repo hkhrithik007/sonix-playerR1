@@ -2,17 +2,14 @@
 #define MUSICTILES_H
 
 #include "src/gui/shell/gui.h"
+#include "src/gui/shell/tileorder.h"
 
 #include "lvgl/lvgl.h"
 
-// Music settings > Library > Rearrange main page: the Music
-// page's tiles, arranged by dragging them. The tiles on the page are the list
-// on top, in their order; the ones left out are the list underneath. A row is
-// dragged between the two to take a tile off the page or put it back, and
-// within the first to move it. The order itself lives in music.c, which owns
-// the tiles; this page is only the way to edit it.
-
+// Shared two-list drag editor for the Music and More grids.
 extern lv_obj_t *musictiles_screen;
+
+lv_obj_t *tile_editor_create(gui_config_t *cfg, tile_order_t *order, const char *title);
 
 void musictiles_init(gui_config_t *cfg);
 

@@ -70,6 +70,55 @@ static void check_album_merge(void) {
 	puts("PASS: name-and-year merge, case-insensitive titles, unknown years, new keys, and restoring both original modes");
 }
 
+static void check_stored_totals(void) {
+	assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+	for (size_t i = 0; i < sizeof(SCHEMA) / sizeof(SCHEMA[0]); i++) {
+		assert(exec(SCHEMA[i]));
+	}
+	assert(exec("ALTER TABLE MEDIA_TABLE ADD COLUMN album_key TEXT"));
+	assert(exec("INSERT INTO ALBUM_GROUP_TABLE VALUES('Shared','one',''),('Shared','two',''),('','other','');"
+				"INSERT INTO LISTENING_DAYS(path, day, seconds, plays) VALUES('old','2026-11-20',40,2);"
+				"INSERT INTO PLAY_COUNTS(path,plays) VALUES('legacy',8)"));
+	assert(totals_install());
+	totals_ready = true;
+	assert(browse_total(LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE) == 2);
+	assert(exec("BEGIN; INSERT INTO ALBUM_GROUP_TABLE VALUES('New','three','')"));
+	assert(browse_total(LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE) == 3);
+	assert(exec("ROLLBACK"));
+	assert(browse_total(LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE) == 2);
+	assert(exec("DELETE FROM ALBUM_GROUP_TABLE WHERE album_key='two'"));
+	assert(browse_total(LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE) == 1);
+
+	assert(exec("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<60)"
+				" INSERT INTO MEDIA_TABLE(id,path,cue_id,name,artist,album,album_key)"
+				" SELECT i,'track'||i,0,'Title'||i,'Artist'||i,'Album'||i,'key'||i FROM n;"
+				"INSERT OR REPLACE INTO MEDIA_TABLE(id,path,cue_id,name,artist,album,album_key)"
+				" VALUES(1,'track1',0,'Replacement','Artist1','Album1','key1');"
+				"INSERT INTO PLAY_COUNTS(path,plays) SELECT path,1 FROM MEDIA_TABLE"));
+	assert(browse_total(LIBRARY_LIST_TRACKS, LIBRARY_FILTER_NONE) == 60);
+	library_stats_record(stats_session, "track1", "2026-11-20", 5, 1);
+	library_stats_record(stats_session, "track1", "2026-11-20", 10, 1);
+	assert(exec("DELETE FROM LISTENING_DAYS WHERE path='old'; DELETE FROM PLAY_COUNTS WHERE path='legacy'"));
+
+	struct tm day = {.tm_year = 126, .tm_mon = 10, .tm_mday = 20, .tm_hour = 12, .tm_isdst = -1};
+	time_t now = mktime(&day);
+	listening_stats_t *stats = malloc(sizeof(*stats));
+	assert(stats);
+	library_stats_read(STATS_WEEK, now, stats);
+	assert(stats->seconds == 15 && stats->plays == 2);
+	library_stats_read(STATS_ALL, now, stats);
+	assert(stats->seconds == 15 && stats->plays == 60);
+	for (int kind = 0; kind < STATS_KINDS; kind++) {
+		assert(stats->counts[kind] == 50);
+	}
+	assert(totals_install()); // reopening leaves the populated totals intact
+	assert(browse_total(LIBRARY_LIST_TRACKS, LIBRARY_FILTER_NONE) == 60);
+	free(stats);
+	totals_ready = false;
+	sqlite3_close(db);
+	puts("PASS: stored totals backfill, add/remove, replacement, rollback, and 50-entry ranking limit");
+}
+
 int main(void) {
 	assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
 	assert(sqlite3_create_collation(db, "listorder", SQLITE_UTF8, NULL, library_collate_listorder) == SQLITE_OK);
@@ -108,4 +157,5 @@ int main(void) {
 	check_album_merge();
 	sqlite3_close(db);
 	puts("PASS: artist A-Z/Z-A positions, shared initials, accents, articles, missing artists, non-Latin and cloned indexes");
+	check_stored_totals();
 }

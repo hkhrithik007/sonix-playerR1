@@ -1027,5 +1027,4 @@ void ipod_mode_open(gui_config_t *cfg) {
 	player_sheet_close(false);
 	back_btn_hide_on_screen(screen, true);
 	switch_screen(screen);
-	switcher_set_player_return(screen);
 }

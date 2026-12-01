@@ -24,6 +24,7 @@ const char *musicsettings_dac_filter_name(int filter);
 void musicsettings_set_dac_filter(int filter);
 lv_obj_t *musicsettings_eq_screen(void);
 lv_obj_t *musicsettings_mseb_screen(void);
+lv_obj_t *musicsettings_soundfield_screen(void);
 
 // Switches those two on or off from outside (the control centre's quick
 // buttons), keeping the pages' own switches and sliders in step.

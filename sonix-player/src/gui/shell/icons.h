@@ -279,4 +279,8 @@ extern const lv_image_dsc_t icon_podcast_badge;
 extern const lv_image_dsc_t icon_subsonic_badge;
 extern const lv_image_dsc_t icon_yandex_badge;
 
+extern const lv_image_dsc_t icon_menu_ipod;
+extern const lv_image_dsc_t icon_menu_coverflow;
+extern const lv_image_dsc_t icon_menu_stopwatch;
+
 #endif // ICONS_H

@@ -20,6 +20,8 @@ static lv_obj_t *corner[4];
 static uint8_t pixels[4][CORNER_RADIUS * CORNER_RADIUS];
 static lv_image_dsc_t image[4];
 static bool enabled;
+static bool suppressed;
+static lv_obj_t *suppressed_screen;
 
 // The share of the pixel that lies outside the circle, as alpha. Worked out for
 // the top-left corner, whose arc is centred on (CORNER_RADIUS, CORNER_RADIUS),
@@ -99,7 +101,8 @@ static void create_corners(void) {
 }
 
 static void apply(void) {
-	if (enabled) {
+	bool visible = enabled && !suppressed && (!suppressed_screen || lv_screen_active() != suppressed_screen);
+	if (visible) {
 		create_corners();
 	}
 	for (int i = 0; i < 4 && corner[i]; i++) {
@@ -107,9 +110,15 @@ static void apply(void) {
 	}
 }
 
+static void screen_loaded(lv_event_t *e) {
+	(void)e;
+	apply();
+}
+
 void corners_init(gui_config_t *cfg) {
 	(void)cfg;
 	lv_obj_add_event_cb(lv_layer_sys(), sys_layer_changed_cb, LV_EVENT_CHILD_CHANGED, NULL);
+	lv_display_add_event_cb(lv_display_get_default(), screen_loaded, LV_EVENT_SCREEN_LOADED, NULL);
 
 	enabled = config_get_int("ui", "rounded_corners", 0) != 0;
 	apply();
@@ -124,5 +133,20 @@ void corners_set_enabled(bool on) {
 	enabled = on;
 	config_set_int("ui", "rounded_corners", on ? 1 : 0);
 	config_save();
+	apply();
+}
+void corners_set_suppressed(bool on) {
+	if (on != suppressed) {
+		suppressed = on;
+		apply();
+	}
+}
+
+void corners_suppress_on_screen(lv_obj_t *screen, bool on) {
+	if (on) {
+		suppressed_screen = screen;
+	} else if (suppressed_screen == screen) {
+		suppressed_screen = NULL;
+	}
 	apply();
 }

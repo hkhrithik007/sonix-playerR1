@@ -877,6 +877,7 @@ static bool cover_request_outstanding;
 // track can be asked "the same picture?" before anything is thrown away. 0 when
 // it is not known -- the answer has not come back yet, or there is no artwork.
 static uint64_t cover_shown_id;
+static unsigned cover_revision;
 
 // The id of the picture now being decoded, when it was already known before the
 // decode was asked for. Saves hashing the same file twice.
@@ -2363,6 +2364,7 @@ static void apply_cover_result(void) {
 		}
 
 		current_cover = new_cover;
+		cover_revision++;
 		current_cover.dsc.data = current_cover.pixels; // struct moved, buffer didn't
 
 		sx_artview_bind(cover_img, &current_cover.dsc, current_cover.display_generation);
@@ -2402,6 +2404,7 @@ static void apply_cover_result(void) {
 	}
 	if (!has_cover) {
 		cover_shown_id = 0; // nothing to compare the next track against
+		cover_revision++;
 		lyrics_bg_forget(); // no picture, nothing to blur
 		// Outside the library the mini player shows a copy of the last
 		// picture decoded here: a stream after a stream (a Subsonic record,
@@ -2443,6 +2446,12 @@ static void cover_poll_start(void) {
 // has no cover or its decode is still in flight -- never a stale pointer:
 // refresh_cover() zeroes both before the buffers are freed.
 const lv_image_dsc_t *player_cover_image(void) { return current_cover.pixels ? &current_cover.dsc : NULL; }
+
+unsigned player_cover_revision(void) { return cover_revision; }
+
+bool player_cassette_label(int w, int h, bool blur, cover_image_t *out) {
+	return cover_cassette_label(&current_cover, w, h, blur, out);
+}
 
 uint32_t player_cover_generation(void) { return current_cover.display_generation; }
 uint32_t player_backdrop_generation(void) { return current_backdrop.display_generation; }

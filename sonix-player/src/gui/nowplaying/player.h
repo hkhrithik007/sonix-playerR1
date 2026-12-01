@@ -127,6 +127,9 @@ const lv_image_dsc_t *player_cover_image(void);
 uint32_t player_cover_generation(void);
 uint32_t player_backdrop_generation(void);
 const lv_image_dsc_t *player_backdrop_image(void);
+unsigned player_cover_revision(void);
+// Render the cassette sticker from the current cover, including its clipped corners.
+bool player_cassette_label(int w, int h, bool blur, cover_image_t *out);
 
 // Registers a callback run immediately before that artwork is freed, so
 // whoever borrowed it can drop its references first. One at a time; NULL

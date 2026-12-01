@@ -38,6 +38,8 @@ typedef struct {
 
 // Fills out with a fresh snapshot of the current device state.
 void device_state_get(device_state_t *out);
+// Fills the playback fields only, without reading the battery or mixer.
+void device_state_get_playback(device_state_t *out);
 
 // The tags of the loaded track, and in *file_out the file they were read from,
 // which can differ from audio.c's for a moment while a track changes. No copy

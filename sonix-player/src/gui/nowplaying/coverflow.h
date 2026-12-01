@@ -7,9 +7,8 @@
 
 #include "src/gui/shell/gui.h"
 
-// The album carousel: a column of records, the one in the middle facing the
-// user and the ones above and below turned away from it, walked up and down
-// with a finger.
+// The album carousel: a column on the portrait display reads as a row when
+// held sideways. The sleeves turn to face the selected record.
 //
 // The turn is a projection, not a squeeze: the edge of a turned record that
 // faces AWAY from the middle is as wide as the middle record, the edge facing
@@ -54,9 +53,7 @@ void coverflow_set_enabled(bool on);
 // refuses, so switching it does not need the page rebuilt.
 //
 // The way back out is the grip at the top of the carousel, pulled downwards.
-// The page has no chevron and no swipe-back: up and down belong to the column,
-// and an arrow drawn over the top record is an arrow in the way of the one
-// thing the page is for.
+// The page has no chevron or swipe-back. Sideways movement walks the sleeves.
 void coverflow_attach_edge(lv_obj_t *grid, gui_config_t *cfg);
 
 // True while that pull is being followed, and for one tick afterwards. The

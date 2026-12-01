@@ -48,8 +48,8 @@ static int section_rows[STATS_KINDS], edge_padding;
 static stats_period_t period = STATS_WEEK;
 static stats_kind_t list_kind = STATS_ARTISTS;
 static listening_stats_t *data;
-static unsigned ticket, seen_revision;
-static int seen_day;
+static unsigned ticket, seen_revision, data_revision;
+static int seen_day, data_day;
 static bool busy, dirty, changing_period;
 static bool year_focus_pending;
 static uint32_t last_refresh, session_checked, art_checked;
@@ -57,7 +57,8 @@ static const char *const period_tags[] = {"stats_week", "stats_month", "stats_ye
 static const char *const kind_tags[] = {"stats_top_artists", "stats_top_albums", "stats_top_tracks"};
 static pthread_mutex_t result_lock = PTHREAD_MUTEX_INITIALIZER;
 typedef struct {
-	unsigned ticket;
+	unsigned ticket, revision;
+	int day;
 	stats_period_t period;
 	listening_stats_t result;
 } stats_job_t;
@@ -563,10 +564,19 @@ static void paint(void) {
 		year_focus_pending = false;
 	}
 }
+static int local_day(time_t now) {
+	struct tm local;
+	localtime_r(&now, &local);
+	return local.tm_year * 366 + local.tm_yday;
+}
+
 static void *worker(void *arg) {
 	stats_job_t *job = arg;
 	thread_be_low_priority("listening stats");
-	library_stats_read(job->period, time(NULL), &job->result);
+	time_t now = time(NULL);
+	job->day = local_day(now);
+	job->revision = library_stats_revision();
+	library_stats_read(job->period, now, &job->result);
 	pthread_mutex_lock(&result_lock);
 	completed = job;
 	pthread_mutex_unlock(&result_lock);
@@ -594,10 +604,14 @@ static void tick(lv_timer_t *timer) {
 			data = malloc(sizeof(*data));
 			if (data) {
 				memcpy(data, &job->result, sizeof(*data));
+				data_revision = seen_revision = job->revision;
+				data_day = seen_day = job->day;
 				paint();
 			}
-		} else if (visible())
+		} else if (visible() && (!data || data->period != period || data->session != library_stats_session() ||
+				   data_revision != library_stats_revision() || data_day != local_day(time(NULL)))) {
 			dirty = true;
+		}
 		free(job);
 	}
 	if (!visible())
@@ -616,11 +630,8 @@ static void tick(lv_timer_t *timer) {
 	}
 	if (lv_tick_elaps(last_refresh) > 15000) {
 		last_refresh = lv_tick_get();
-		time_t now = time(NULL);
-		struct tm local;
-		localtime_r(&now, &local);
 		unsigned revision = library_stats_revision();
-		int day = local.tm_year * 366 + local.tm_yday;
+		int day = local_day(time(NULL));
 		if (revision != seen_revision || day != seen_day) {
 			seen_revision = revision;
 			seen_day = day;
@@ -713,10 +724,17 @@ static void loaded(lv_event_t *e) {
 	}
 	last_refresh = lv_tick_get();
 	paint();
-	request();
+	if (!data || data->period != period || data->session != library_stats_session() ||
+		data_revision != library_stats_revision() || data_day != local_day(time(NULL))) {
+		request();
+	} else {
+		dirty = false;
+	}
 }
-static void unloaded(lv_event_t *e) {
+static void unload_start(lv_event_t *e) {
 	(void)e;
+	// Both Stats screens use the same rows. Clear outgoing bindings before
+	// SCREEN_LOADED paints the destination and requests artwork for its rows.
 	ticket++;
 	for (int i = 0; i < STATS_ROWS; i++)
 		release_row(i);
@@ -745,7 +763,7 @@ void statspage_init(gui_config_t *cfg) {
 		lv_obj_set_scroll_elastic(bodies[p], false);
 		player_sheet_attach_drag(bodies[p], true);
 		lv_obj_add_event_cb(screens[p], loaded, LV_EVENT_SCREEN_LOADED, NULL);
-		lv_obj_add_event_cb(screens[p], unloaded, LV_EVENT_SCREEN_UNLOADED, NULL);
+		lv_obj_add_event_cb(screens[p], unload_start, LV_EVENT_SCREEN_UNLOAD_START, NULL);
 		for (int i = 0; i < 4; i++) {
 			int bw = (width - 3 * STATS_GAP) / 4;
 			lv_obj_t *button =

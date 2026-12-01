@@ -1261,6 +1261,93 @@ bool cover_blur_fill(const cover_image_t *src, int out_w, int out_h, cover_image
 	return ok;
 }
 
+// A lightly softened print with an opaque paper face and transparent die-cut
+// corners. The label is drawn at half panel scale to keep its buffer small.
+bool cover_cassette_label(const cover_image_t *src, int w, int h, bool blur, cover_image_t *out) {
+	memset(out, 0, sizeof(*out));
+	if (w < 2 || h < 2) {
+		return false;
+	}
+
+	uint8_t *rgb = NULL;
+	raw_image_t raw;
+	if (raw_from_cover(src, &raw)) {
+		crop_t crop = crop_to_aspect(raw.w, raw.h, w, h);
+		rgb = resample_rgb(&raw, &crop, w, h, false);
+		raw_free(&raw);
+		if (rgb && blur) {
+			uint8_t *scratch = malloc((size_t)w * h * 3);
+			if (scratch) {
+				box_blur_pass(rgb, scratch, w, h, 2);
+				free(scratch);
+			}
+		}
+	}
+
+	size_t stride = ((size_t)w + 1) & ~(size_t)1;
+	size_t plane = stride * h;
+	uint16_t *pixels = malloc(plane * 3);
+	if (!pixels) {
+		free(rgb);
+		return false;
+	}
+	uint8_t *alpha = (uint8_t *)(pixels + plane);
+	int bevel = LV_MAX(3, h * 12 / 100);
+	for (int y = 0; y < h; y++) {
+		int left = LV_MAX(0, bevel - y);
+		int right = w - 1 - LV_MAX(0, bevel * 3 / 4 - y);
+		// A shallow, uneven cut along the foot keeps the sticker from looking
+		// like a glass rectangle. Both ends sit above its straight bottom edge.
+		int foot = LV_MAX(0, y - (h - 4));
+		left = LV_MAX(left, foot);
+		right -= foot / 2;
+		int brightness = 48 + LV_MIN(25, y * 55 / h);
+		if (blur) {
+			brightness = brightness * 92 / 100;
+		}
+		for (int x = 0; x < (int)stride; x++) {
+			size_t slot = (size_t)y * stride + x;
+			if (x < left || x > right) {
+				alpha[slot] = 0;
+				pixels[slot] = 0;
+				continue;
+			}
+			const uint8_t *px = rgb ? rgb + ((size_t)y * w + x) * 3 : NULL;
+			int grain = (int)(((unsigned)x * 15485863u ^ (unsigned)y * 32452843u ^
+							   ((unsigned)x * y * 2654435761u)) >> 29) - 3;
+			int offset = grain + BAYER4[y & 3][x & 3] / 2;
+			int r = px ? px[0] * brightness / 100 + 17 : 72;
+			int g = px ? px[1] * brightness / 100 + 14 : 65;
+			int b = px ? px[2] * brightness / 100 + 9 : 54;
+
+			// The exposed paper fibres pick up light on top and at the left.
+			// The lower edge is darker, like the thickness of an old sticker.
+			int edge = LV_MIN(x - left, right - x);
+			int lip = y == h - 1 ? -20 : y == 0 || x == left ? 27 : x == right ? 12 : 0;
+			if (edge <= 1 || y <= 1 || y >= h - 2) {
+				r += lip + 9;
+				g += lip + 7;
+				b += lip + 3;
+			}
+			pixels[slot] = rgb_to_rgb565(dither_channel(r, offset), dither_channel(g, offset),
+									   dither_channel(b, offset));
+			bool bevel_edge = edge == 0 && y <= bevel + 1 &&
+							  ((x == left && y <= bevel) || (x == right && y <= bevel * 3 / 4));
+			alpha[slot] = bevel_edge ? 160 : 255;
+		}
+	}
+	free(rgb);
+	out->pixels = (uint8_t *)pixels;
+	out->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+	out->dsc.header.cf = LV_COLOR_FORMAT_RGB565A8;
+	out->dsc.header.w = w;
+	out->dsc.header.h = h;
+	out->dsc.header.stride = stride * 2;
+	out->dsc.data_size = plane * 3;
+	out->dsc.data = out->pixels;
+	return true;
+}
+
 // ---------------------------------------------------------------------------
 // building the finished images
 //
