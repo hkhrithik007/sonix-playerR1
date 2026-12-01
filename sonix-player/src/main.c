@@ -1271,6 +1271,17 @@ bool display_rotation_supported(void) { return false; }
 bool display_get_rotated(void) { return host_rotated; }
 void display_set_rotated(bool rotated) { host_rotated = rotated; }
 void display_set_visualiser_presentation(bool enabled) { (void)enabled; }
+bool display_set_presentation(bool enabled, bool landscape) {
+	static bool landscape_active;
+	(void)enabled;
+	if (landscape != landscape_active && host_display) {
+		int w = lv_display_get_horizontal_resolution(host_display);
+		int h = lv_display_get_vertical_resolution(host_display);
+		lv_display_set_resolution(host_display, h, w);
+		landscape_active = landscape;
+	}
+	return true;
+}
 
 // The touch panel on the simulator is the mouse inside the SDL window: there
 // is no evdev node to hand over, and nothing to switch off.
@@ -1704,6 +1715,16 @@ void display_set_visualiser_presentation(bool enabled) {
 	if (fb_display) {
 		fb_set_scanout_sync(enabled);
 	}
+}
+
+bool display_set_presentation(bool enabled, bool landscape) {
+	display_set_visualiser_presentation(enabled);
+	lv_display_t *disp = fb_display ? fb_display : lv_display_get_default();
+	lv_display_rotation_t rotation = landscape ? LV_DISPLAY_ROTATION_90 : LV_DISPLAY_ROTATION_0;
+	if (disp && lv_display_get_rotation(disp) != rotation) {
+		lv_display_set_rotation(disp, rotation);
+	}
+	return true;
 }
 
 bool display_rotation_supported(void) { return fb_display != NULL; }

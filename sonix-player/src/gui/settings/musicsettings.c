@@ -366,13 +366,6 @@ static void soundfield_slider_cb(lv_event_t *e) {
 	soundfield_set_value_label(soundfield_get_width());
 }
 
-lv_obj_t *musicsettings_soundfield_screen(void) { return soundfield_screen; }
-
-static void soundfield_screen_refresh(lv_event_t *e) {
-	(void)e;
-	soundfield_refresh();
-}
-
 static void build_soundfield_page(gui_config_t *cfg) {
 	soundfield_screen = lv_obj_create(NULL);
 	lv_obj_t *container = settingsrow_page(soundfield_screen, cfg, "musicsettings_soundfield");
@@ -391,8 +384,6 @@ static void build_soundfield_page(gui_config_t *cfg) {
 	lv_label_set_text(note, tr("musicsettings_soundstage_note"));
 
 	soundfield_refresh();
-	lv_obj_add_event_cb(soundfield_screen, soundfield_screen_refresh, LV_EVENT_SCREEN_LOADED, NULL);
-	lv_obj_add_event_cb(soundfield_screen, soundfield_screen_refresh, LV_EVENT_REFRESH, NULL);
 	switcher_attach_back_gesture(soundfield_screen);
 }
 

@@ -37,7 +37,6 @@
 #define COVERLOADER_SEARCH_BASE 36
 #define COVERLOADER_SEARCH_COUNT 24
 #define COVERLOADER_AUDIOBOOKS_BASE 60
-#define COVERLOADER_AUDIOBOOKS_COUNT 12
 
 // The album carousel's six places take 84..89 -- five that can be seen and one
 // that is always just off an edge, because the column scrolls through the
@@ -60,8 +59,8 @@ void coverloader_request(int slot, const char *path, int size);
 
 // The same, with the picture made from the player's own cover of the file at
 // player_w x player_h and scaled to `size` (cover_load_shared): the player's
-// table of covers serves it when cached, otherwise the album thumbnail does.
-// What an album's head asks for.
+// table of covers serves it, and is filled by it. What an album's head asks
+// with.
 void coverloader_request_shared(int slot, const char *path, int size, int player_w, int player_h);
 
 // Forgets the slot: anything pending is abandoned and anything already decoded
@@ -84,14 +83,9 @@ bool coverloader_take(int slot, cover_image_t *out, bool *finished);
 // One job, newest wins: asking again abandons whatever was in flight.
 // ---------------------------------------------------------------------------
 
-// The optional album path is already known to have the selected track's art.
-// Returns true if the full pair is ready to take immediately.
-bool coverloader_request_player(const char *path, int w, int h, int bw, int bh, bool upright,
-								const char *album_path);
-void coverloader_release_player(void);
-
-// Takes the current track's interim cover when the final pair is still pending.
-bool coverloader_take_player_preview(cover_image_t *cover, cover_image_t *backdrop);
+// Asks for the playing track's cover (cover_w x cover_h, CONTAIN) and blurred
+// backdrop (backdrop_w x backdrop_h). Returns immediately.
+void coverloader_request_player(const char *path, int cover_w, int cover_h, int backdrop_w, int backdrop_h);
 
 // Collects the finished pair. `finished` goes true exactly once per request;
 // the return value says whether there was artwork. The backdrop can be empty
@@ -118,9 +112,6 @@ bool coverloader_take_player_id(uint64_t *id, bool *finished);
 // Nothing comes back. The lowest priority there is: it waits for every other
 // job, and a newer request replaces one not yet started.
 void coverloader_prefetch_player(const char *path, int cover_w, int cover_h);
-// Holds the current album's cover and reflection together until selection or exit.
-void coverloader_prefetch_album(const char *path, int w, int h, int bw, int bh, bool upright);
-void coverloader_cancel_album_prefetch(void);
 
 // ---------------------------------------------------------------------------
 // The screensaver's photograph -- the full-screen picture and the blurred block

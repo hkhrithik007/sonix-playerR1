@@ -21,6 +21,9 @@
 #include "src/system/device/power.h"
 #include "src/system/playback/device_state.h"
 
+void display_set_visualiser_presentation(bool enabled);
+bool display_set_presentation(bool enabled, bool landscape);
+
 #define FRAME_MS (2 * LV_DEF_REFR_PERIOD)
 #define CONTROL_HIT_PADDING 16
 #define RIDGE_COUNT 42
@@ -1534,7 +1537,6 @@ static void screen_loaded(lv_event_t *e) {
 		return;
 	}
 	lv_obj_set_hidden(cassette, style != VISUALISER_CASSETTE);
-	power_hold_screen_for_visualiser(true);
 	visualiser_audio_frame_t old;
 	uint32_t now = visualiser_audio_now_ms();
 	frame_at = now - FRAME_MS;
@@ -1564,7 +1566,6 @@ static void screen_unload_start(lv_event_t *e) {
 
 static void screen_unloaded(lv_event_t *e) {
 	(void)e;
-	hide_settings();
 	power_hold_screen_for_view(false);
 	display_set_visualiser_presentation(false);
 	visualiser_audio_set_active(false);

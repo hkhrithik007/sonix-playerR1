@@ -507,7 +507,6 @@ static void flow_tick(lv_timer_t *timer) {
 			bool finished = false;
 			if (coverloader_take(COVERLOADER_IPOD_BASE + slot, &card->art, &finished)) flow_dirty = true;
 			card->pending = !finished;
-			if (i == 0 && card->pending) coverloader_prioritize(COVERLOADER_IPOD_BASE + slot);
 		}
 	}
 	if (!flow_dirty) return;
@@ -758,7 +757,7 @@ static void wheel_event(lv_event_t *e) {
 		switch (action) {
 		case WHEEL_MENU: menu_back(); return;
 		case WHEEL_SELECT:
-			if (current_menu()->page == IPOD_NOW) player_screen_play_pause();
+			if (current_menu()->page == IPOD_NOW) player_key_play_pause();
 			else menu_select();
 			break;
 		case WHEEL_PREV: player_screen_prev(); break;
