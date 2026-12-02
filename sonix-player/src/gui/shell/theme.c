@@ -146,6 +146,7 @@ static void apply_palette(void) {
 }
 
 static void refresh_light(void);
+static void sync_bootlogo_marker(void);
 
 // The hue moved under an unchanged theme: the playing album changed, or an
 // album page put up its own colours. Only colours change, and a colour is read
@@ -155,10 +156,9 @@ static void refresh_light(void);
 static void hue_changed(void) {
 	rebuild_active(false);
 	apply_palette();
+	sync_bootlogo_marker();
 	refresh_light();
 }
-
-static void sync_bootlogo_marker(void);
 
 void theme_init(void) {
 	sx_styles_init();
@@ -415,10 +415,15 @@ static int closest_bootlogo_accent(void) {
 	if (!active) {
 		return 4; // purple default
 	}
+	int maxc = LV_MAX3(active->accent.red, active->accent.green, active->accent.blue);
+	int minc = LV_MIN3(active->accent.red, active->accent.green, active->accent.blue);
+	if (maxc - minc < 24) {
+		return THEME_ACCENT_GRAY;
+	}
 	int best = 4;
 	long best_dist = -1;
-	for (int i = 0; i <= THEME_ACCENT_GRAY; i++) {
-		lv_color_t c = (i == THEME_ACCENT_GRAY) ? sx_hex(dark_selected ? 0xB8B8B8 : 0x626262) : ACCENT_COLORS[i];
+	for (int i = 0; i < THEME_ACCENT_GRAY; i++) {
+		lv_color_t c = ACCENT_COLORS[i];
 		long dr = (long)active->accent.red - c.red;
 		long dg = (long)active->accent.green - c.green;
 		long db = (long)active->accent.blue - c.blue;
