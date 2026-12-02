@@ -2042,7 +2042,7 @@ static void bit_perfect_paint(void) {
 	lv_obj_t *rows[] = {eq_row, peq_row, mseb_row, soundfield_row, crossfeed_row, balance_row, fade_card, rg_card};
 	for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
 		if (rows[i]) {
-			lv_obj_set_state(rows[i], LV_STATE_DISABLED, on);
+			lv_obj_set_clickable(rows[i], !on);
 			lv_obj_set_style_opa(rows[i], on ? LV_OPA_40 : LV_OPA_COVER, 0);
 		}
 	}
