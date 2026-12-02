@@ -766,12 +766,13 @@ build_one() {
 	LOGO_DST="$SQUASH_DIR/etc/logo.jpeg"
 	LOGO_SRC=""
 	for candidate in \
+		"$SQUASH_DIR/etc/boot-logo/dark-theme-purple.jpeg" \
 		"$SQUASH_DIR/etc/boot-logo/dark-theme-blue.jpeg" \
 		"$SQUASH_DIR/etc/boot-logo/dark-theme-green.jpeg" \
-		"$SQUASH_DIR/etc/boot-logo/dark-theme-purple.jpeg" \
 		"$SQUASH_DIR/etc/boot-logo/dark-theme-orange.jpeg" \
 		"$SQUASH_DIR/etc/boot-logo/dark-theme-pink.jpeg" \
 		"$SQUASH_DIR/etc/boot-logo/dark-theme-yellow.jpeg" \
+		"$SQUASH_DIR/etc/boot-logo/dark-theme-gray.jpeg" \
 		"$SQUASH_DIR/etc/boot-logo/"*.jpeg
 	do
 		[ -f "$candidate" ] && { LOGO_SRC="$candidate"; break; }

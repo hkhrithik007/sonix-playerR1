@@ -6,8 +6,11 @@
 #include "src/gui/shell/sx_styles.h"
 #include "src/system/core/config.h"
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 lv_style_t theme_style_screen;
 lv_style_t theme_style_panel;
@@ -155,6 +158,8 @@ static void hue_changed(void) {
 	refresh_light();
 }
 
+static void sync_bootlogo_marker(void);
+
 void theme_init(void) {
 	sx_styles_init();
 
@@ -217,6 +222,7 @@ void theme_init(void) {
 
 	// A new album, or an album page with its own colours: repaint in place.
 	sx_palette_set_change_hook(hue_changed);
+	sync_bootlogo_marker();
 }
 
 void theme_apply_slider_knob(lv_obj_t *slider) {
@@ -402,6 +408,57 @@ static void refresh_light(void) {
 	lv_timer_ready(light_timer);
 }
 
+static int closest_bootlogo_accent(void) {
+	if (accent_index >= 0 && accent_index <= THEME_ACCENT_GRAY) {
+		return accent_index;
+	}
+	if (!active) {
+		return 4; // purple default
+	}
+	int best = 4;
+	long best_dist = -1;
+	for (int i = 0; i <= THEME_ACCENT_GRAY; i++) {
+		lv_color_t c = (i == THEME_ACCENT_GRAY) ? sx_hex(dark_selected ? 0xB8B8B8 : 0x626262) : ACCENT_COLORS[i];
+		long dr = (long)active->accent.red - c.red;
+		long dg = (long)active->accent.green - c.green;
+		long db = (long)active->accent.blue - c.blue;
+		long dist = dr * dr + dg * dg + db * db;
+		if (best_dist < 0 || dist < best_dist) {
+			best_dist = dist;
+			best = i;
+		}
+	}
+	return best;
+}
+
+static void sync_bootlogo_marker(void) {
+#ifndef HOST_BUILD
+	int t = dark_selected ? 2 : 1;
+	int a = closest_bootlogo_accent();
+	char want[16];
+	snprintf(want, sizeof(want), "theme:%d,a%d,c0", t, a);
+
+	int fd = open("/dev/mtd5", O_RDONLY | O_CLOEXEC);
+	if (fd < 0) {
+		return;
+	}
+	char cur[14] = {0};
+	ssize_t n = pread(fd, cur, 13, 0x20000);
+	close(fd);
+	if (n == 13 && memcmp(cur, want, 13) == 0) {
+		return;
+	}
+
+	char cmd[192];
+	snprintf(cmd, sizeof(cmd),
+			 "flash_erase /dev/mtd5 0x20000 1 >/dev/null 2>&1 && "
+			 "printf '%%s' '%s' | nandwrite -p -s 0x20000 /dev/mtd5 >/dev/null 2>&1",
+			 want);
+	int rc = system(cmd);
+	(void)rc;
+#endif
+}
+
 void theme_toggle(void) {
 	dark_selected = !dark_selected;
 	rebuild_active(true);
@@ -409,6 +466,7 @@ void theme_toggle(void) {
 
 	config_set_bool("ui", "dark_theme", active->dark);
 	config_save();
+	sync_bootlogo_marker();
 
 	refresh_all();
 }
@@ -423,6 +481,7 @@ void theme_set_accent(int index) {
 
 	config_set_int("ui", "accent", index);
 	config_save();
+	sync_bootlogo_marker();
 
 	refresh_all();
 }
@@ -439,6 +498,7 @@ void theme_set_dynamic_tint(bool on) {
 
 	config_set_bool("ui", "dynamic_tint", on);
 	config_save();
+	sync_bootlogo_marker();
 
 	refresh_all();
 }
@@ -451,6 +511,7 @@ static void appearance_option_saved(const char *key, int value) {
 	apply_palette();
 	config_set_int("ui", key, value);
 	config_save();
+	sync_bootlogo_marker();
 	refresh_all();
 }
 void theme_set_palette(int family) {
