@@ -230,6 +230,10 @@ bool playlist_next_folder(const char *root, const char *folder, char *out, size_
 // walk, coming round to the last one from the first. Same rules, same refusals.
 bool playlist_prev_folder(const char *root, const char *folder, char *out, size_t out_size);
 
+// A uniformly random playable folder under `root` other than `folder`, for
+// "play by folder" when shuffle is active.
+bool playlist_random_folder(const char *root, const char *folder, char *out, size_t out_size);
+
 // Whether a name is something a desktop left behind rather than something to
 // play or to walk into: macOS's "._Song.flac" resource forks above all, which
 // carry an audio extension and four kilobytes of nothing. Exposed because every

@@ -368,7 +368,9 @@ static void seed_once(void) {
 	static bool seeded;
 	if (!seeded) {
 		seeded = true;
-		srand((unsigned)time(NULL));
+		struct timespec ts = {0};
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		srand((unsigned)time(NULL) ^ (unsigned)ts.tv_nsec ^ ((unsigned)ts.tv_sec << 16));
 	}
 }
 
@@ -746,7 +748,11 @@ void playlist_load_folder(const char *folder, const char *selected_filename) {
 
 	order_identity(start);
 	if (shuffling()) {
-		order_shuffle_from(start);
+		if (selected_filename) {
+			order_shuffle_from(start);
+		} else {
+			order_shuffle_round();
+		}
 	}
 }
 
@@ -2354,6 +2360,35 @@ bool playlist_next_folder(const char *root, const char *folder, char *out, size_
 
 	fprintf(stderr, "playlist: %d folders after '%s' and none of them holds a track\n", FOLDER_WALK_MAX, folder);
 	return false;
+}
+
+bool playlist_random_folder(const char *root, const char *folder, char *out, size_t out_size) {
+	if (!root || !root[0] || !folder || !folder[0] || !out || out_size == 0) {
+		return false;
+	}
+	seed_once();
+
+	char cur[512];
+	char next[512];
+	snprintf(cur, sizeof(cur), "%s", folder);
+	size_t seen = 0;
+	bool picked = false;
+
+	for (int steps = 0; steps < FOLDER_WALK_MAX; steps++) {
+		if (!playlist_next_folder(root, cur, next, sizeof(next))) {
+			break;
+		}
+		if (strcmp(next, folder) == 0) {
+			break;
+		}
+		seen++;
+		if ((size_t)(rand() % (int)seen) == 0) {
+			snprintf(out, out_size, "%s", next);
+			picked = true;
+		}
+		snprintf(cur, sizeof(cur), "%s", next);
+	}
+	return picked;
 }
 
 // ---------------------------------------------------------------------------
