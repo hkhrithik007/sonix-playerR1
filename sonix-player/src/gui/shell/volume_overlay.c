@@ -160,6 +160,10 @@ void volume_overlay_show(int percent) {
 		lv_obj_set_style_translate_x(overlay, OVERLAY_AWAY, 0);
 		lv_obj_set_hidden(overlay, false);
 	}
+	lv_display_t *disp = lv_obj_get_display(overlay);
+	int32_t disp_w = lv_display_get_horizontal_resolution(disp);
+	int32_t disp_h = lv_display_get_vertical_resolution(disp);
+	lv_obj_set_pos(overlay, disp_w - SX_VOL_OSD_RIGHT - OVERLAY_WIDTH, (disp_h - OVERLAY_HEIGHT) / 2);
 	lv_obj_move_foreground(overlay);
 	slide(true);
 
