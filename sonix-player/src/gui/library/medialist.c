@@ -4297,7 +4297,7 @@ static void album_paint(panel_t *p) {
 	}
 	lv_obj_set_style_bg_color(p->screen, pal->album_grad[1], 0);
 	if (p->back_float) {
-		lv_obj_set_style_bg_opa(p->back_float, pal->tinted ? LV_OPA_30 : LV_OPA_TRANSP, 0);
+		lv_obj_set_style_bg_opa(p->back_float, LV_OPA_TRANSP, 0);
 	}
 	topbar_tint_on_screen(p->screen, true, pal->album_grad[0], pal->album_text);
 	if (p->head_bar) {
@@ -4536,7 +4536,7 @@ static void head_build(panel_t *p) {
 		lv_obj_set_size(p->back_float, HEAD_BACK_SIZE, HEAD_BACK_SIZE);
 		lv_obj_set_style_radius(p->back_float, LV_RADIUS_CIRCLE, 0);
 		lv_obj_set_style_bg_color(p->back_float, lv_color_black(), 0);
-		lv_obj_set_style_bg_opa(p->back_float, 56, 0);
+		lv_obj_set_style_bg_opa(p->back_float, LV_OPA_TRANSP, 0);
 		lv_obj_set_style_bg_opa(p->back_float, 110, LV_STATE_PRESSED);
 		switcher_bind_back_button(p->back_float);
 		lv_obj_t *chevron = lv_image_create(p->back_float);
