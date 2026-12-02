@@ -45,16 +45,19 @@ read_marker()
 	esac
 	case "$marker" in
 	theme:[12],a[0-6],c[01])
-		case "${marker:9:1}" in
-		0) accent=blue ;;
-		1) accent=orange ;;
-		2) accent=yellow ;;
-		3) accent=green ;;
-		4) accent=purple ;;
-		5) accent=pink ;;
-		6) accent=gray ;;
+		case "$marker" in
+		*,a0,*) accent=blue ;;
+		*,a1,*) accent=orange ;;
+		*,a2,*) accent=yellow ;;
+		*,a3,*) accent=green ;;
+		*,a4,*) accent=purple ;;
+		*,a5,*) accent=pink ;;
+		*,a6,*) accent=gray ;;
 		esac
-		custom=${marker:12:1}
+		case "$marker" in
+		*,c1) custom=1 ;;
+		*) custom=0 ;;
+		esac
 		;;
 	esac
 }

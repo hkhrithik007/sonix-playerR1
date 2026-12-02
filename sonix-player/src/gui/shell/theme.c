@@ -452,7 +452,7 @@ static void sync_bootlogo_marker(void) {
 	char cmd[192];
 	snprintf(cmd, sizeof(cmd),
 			 "flash_erase /dev/mtd5 0x20000 1 >/dev/null 2>&1 && "
-			 "printf '%%s' '%s' | nandwrite -p -s 0x20000 /dev/mtd5 >/dev/null 2>&1",
+			 "printf '%%s' '%s' | nandwrite -p -s 0x20000 /dev/mtd5 - >/dev/null 2>&1",
 			 want);
 	int rc = system(cmd);
 	(void)rc;
