@@ -324,7 +324,7 @@ static void remove_swipe(lv_obj_t *row, void *user) {
 
 static bool in_category(home_item_t item, int category) {
 	if (category == 0)
-		return item <= HOME_CONTINUE_BOOK;
+		return item <= HOME_CONTINUE_BOOK || item == HOME_STATS || item == HOME_DAC || item == HOME_GEARBOY;
 	if (category == 1)
 		return item >= HOME_MUSIC_ALL && item <= HOME_FILES;
 	return (item >= HOME_TIDAL && item <= HOME_ZVUK) || item == HOME_YANDEX_WAVE || item == HOME_YANDEX_LIKED || item == HOME_SPOTIFY;

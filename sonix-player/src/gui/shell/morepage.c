@@ -56,6 +56,11 @@ void morepage_rebuild(void) {
 	int sections = count;
 	for (unsigned i = 0; i < sizeof(tools) / sizeof(tools[0]); i++) {
 		if (tools[i].action == filespage_open && main_menu_contains(HOME_FILES)) continue;
+		if (tools[i].target == &statspage_screen && main_menu_contains(HOME_STATS)) continue;
+		if (tools[i].target == &dacpage_screen && main_menu_contains(HOME_DAC)) continue;
+#if GB_CORE
+		if (tools[i].target == &gearboypage_screen && main_menu_contains(HOME_GEARBOY)) continue;
+#endif
 		entries[count++] = tools[i];
 	}
 	gridpage_set_entries(tile_grid, page_cfg, entries, count, 2, 3, true);

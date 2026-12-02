@@ -4,7 +4,11 @@
 #include "morepage.h"
 #include "playbackplace.h"
 #include "settingsrow.h"
+#include "src/gui/audio/dacpage.h"
+#include "src/gui/gearboy/gearboypage.h"
 #include "src/gui/library/audiobooks.h"
+#include "src/gui/library/stats_icon.h"
+#include "src/gui/library/statspage.h"
 #include "src/gui/library/browser.h"
 #include "src/gui/library/filespage.h"
 #include "src/gui/library/medialist.h"
@@ -57,8 +61,8 @@ static struct {
 } search_inputs[SEARCH_SOURCE_MAX + 2];
 static char shared_search_query[256];
 static int search_input_count;
-static const char *ids[] = {"music", "streaming", "networks", "audiobooks", "settings", "continue_book", "tidal", "qobuz", "radio", "podcasts", "subsonic", "yandex", "zvuk", "music_all", "music_albums", "music_artists", "music_album_artists", "music_genres", "music_years", "music_favourites", "music_most_played", "music_recent_added", "music_recent_played", "music_playlists", "music_browse", "search", "files", "yandex_wave", "yandex_liked", "spotify"};
-static const char *tags[] = {"music", "streaming", "wireless", "audiobooks", "settings", "home_resume_book", "tidal", "qobuz", "radio", "podcasts", "subsonic", "yandex", "zvuk", "music_all_tracks", "albums", "artists", "music_album_artists", "music_genres", "music_year", "favourites", "music_most_played", "music_recently_added", "music_recently_played", "playlists", "music_browse", "home_search", "file_explorer", "yandex_my_wave", "yandex_liked", "spotify"};
+static const char *ids[] = {"music", "streaming", "networks", "audiobooks", "settings", "continue_book", "tidal", "qobuz", "radio", "podcasts", "subsonic", "yandex", "zvuk", "music_all", "music_albums", "music_artists", "music_album_artists", "music_genres", "music_years", "music_favourites", "music_most_played", "music_recent_added", "music_recent_played", "music_playlists", "music_browse", "search", "files", "yandex_wave", "yandex_liked", "spotify", "stats", "dac", "gearboy"};
+static const char *tags[] = {"music", "streaming", "wireless", "audiobooks", "settings", "home_resume_book", "tidal", "qobuz", "radio", "podcasts", "subsonic", "yandex", "zvuk", "music_all_tracks", "albums", "artists", "music_album_artists", "music_genres", "music_year", "favourites", "music_most_played", "music_recently_added", "music_recently_played", "playlists", "music_browse", "home_search", "file_explorer", "yandex_my_wave", "yandex_liked", "spotify", "stats", "dac", "gearboy"};
 static const lv_image_dsc_t *icons[] = {&icon_menu_music, &icon_menu_streaming, &icon_menu_wireless, &icon_menu_audiobooks, &icon_menu_settings, &icon_menu_audiobooks};
 
 _Static_assert(sizeof(ids) / sizeof(ids[0]) == HOME_ITEM_COUNT, "Home IDs must match items");
@@ -114,6 +118,14 @@ bool main_menu_contains(home_item_t item) {
 bool main_menu_available(home_item_t item) {
 	if (item == HOME_YANDEX_WAVE || item == HOME_YANDEX_LIKED)
 		return streaming_home_entry("yandex", NULL);
+	if (item == HOME_STATS || item == HOME_DAC)
+		return true;
+	if (item == HOME_GEARBOY)
+#if GB_CORE
+		return true;
+#else
+		return false;
+#endif
 	return valid(item) && (item <= HOME_CONTINUE_BOOK || item >= HOME_MUSIC_ALL || streaming_home_entry(ids[item], NULL));
 }
 const char *main_menu_tag(home_item_t item) { return valid(item) ? tags[item] : "more"; }
@@ -129,6 +141,12 @@ const lv_image_dsc_t *main_menu_icon(home_item_t item) {
 		return &icon_search;
 	if (item == HOME_FILES)
 		return &icon_menu_file_explorer;
+	if (item == HOME_STATS)
+		return &icon_menu_stats;
+	if (item == HOME_DAC)
+		return &icon_menu_dac;
+	if (item == HOME_GEARBOY)
+		return &icon_menu_gearboy;
 	if (((item > HOME_CONTINUE_BOOK && item <= HOME_ZVUK) || item == HOME_SPOTIFY) && streaming_home_entry(ids[item], &entry))
 		return entry.icon;
 	return item >= 0 && item <= HOME_CONTINUE_BOOK ? icons[item] : &icon_menu_more;
@@ -201,6 +219,22 @@ bool main_menu_get_entry(home_item_t item, grid_entry_t *out) {
 	if (item == HOME_FILES) {
 		*out = (grid_entry_t){"file_explorer", &icon_menu_file_explorer, NULL, filespage_open};
 		return true;
+	}
+	if (item == HOME_STATS) {
+		*out = (grid_entry_t){"stats", &icon_menu_stats, &statspage_screen, NULL, NULL};
+		return true;
+	}
+	if (item == HOME_DAC) {
+		*out = (grid_entry_t){"dac", &icon_menu_dac, &dacpage_screen, NULL, NULL};
+		return true;
+	}
+	if (item == HOME_GEARBOY) {
+#if GB_CORE
+		*out = (grid_entry_t){"gearboy", &icon_menu_gearboy, &gearboypage_screen, NULL, NULL};
+		return true;
+#else
+		return false;
+#endif
 	}
 	if (item == HOME_YANDEX_WAVE || item == HOME_YANDEX_LIKED) {
 		*out = (grid_entry_t){tags[item], main_menu_icon(item), NULL, item == HOME_YANDEX_WAVE ? yandexpage_wave_open : yandexpage_liked_open, yandex_description};

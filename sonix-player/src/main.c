@@ -1780,7 +1780,7 @@ bool display_set_presentation(bool enabled, bool landscape) {
 		}
 		memset(shadow_page, 0, fb_page_size);
 	}
-	lv_display_rotation_t rotation = landscape ? (fb_rotated ? LV_DISPLAY_ROTATION_270 : LV_DISPLAY_ROTATION_90)
+	lv_display_rotation_t rotation = landscape ? (fb_rotated ? LV_DISPLAY_ROTATION_90 : LV_DISPLAY_ROTATION_270)
 											   : LV_DISPLAY_ROTATION_0;
 	if (lv_display_get_rotation(fb_display) != rotation) {
 		lv_display_set_rotation(fb_display, rotation);
