@@ -38,6 +38,7 @@ static lv_obj_t *clock_label;
 static lv_timer_t *clock_timer;
 
 static bool enabled;
+static bool restore_landscape;
 static int screen_w, screen_h;
 static int strip_h;
 
@@ -424,6 +425,12 @@ void screensaver_show(void) {
 		return;
 	}
 
+	lv_display_t *disp = lv_obj_get_display(saver);
+	if (disp && lv_display_get_horizontal_resolution(disp) > lv_display_get_vertical_resolution(disp)) {
+		restore_landscape = true;
+		display_set_presentation(false, false);
+	}
+
 	collect_next();
 	promote_next();
 	refresh_content();
@@ -454,6 +461,10 @@ static void finish_hide(void) {
 	// use again, and the next screen-off asks for a fresh one anyway.
 	drop_next();
 	sx_artview_opaque_overlay(player_sheet_is_open() && lv_obj_get_y(player_screen) == 0 ? player_screen : NULL);
+	if (restore_landscape) {
+		restore_landscape = false;
+		display_set_presentation(false, true);
+	}
 	power_notify_activity(); // dismissing it counts as using the device
 }
 
