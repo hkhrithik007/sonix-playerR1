@@ -5739,6 +5739,7 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_size(menu_bg_img, cfg->screen_width, menu_height);
 	lv_obj_set_pos(menu_bg_img, 0, (int)cfg->screen_height - menu_height);
 	lv_image_set_inner_align(menu_bg_img, LV_IMAGE_ALIGN_COVER);
+	lv_image_set_antialias(menu_bg_img, false);
 	lv_obj_set_clickable(menu_bg_img, false);
 	lv_obj_set_hidden(menu_bg_img, true);
 

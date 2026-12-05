@@ -1896,6 +1896,7 @@ static void grid_ensure_tiles(panel_t *p) {
 
 		t->img = lv_image_create(t->art);
 		lv_obj_set_size(t->img, size, size);
+		lv_image_set_antialias(t->img, false);
 		lv_obj_center(t->img);
 		lv_obj_set_hidden(t->img, true);
 
@@ -2059,6 +2060,10 @@ static void thumb_timer_cb(lv_timer_t *timer) {
 	lv_obj_t *active = lv_screen_active();
 	for (size_t i = 0; i < sizeof(panels) / sizeof(panels[0]); i++) {
 		if (active == panels[i]->screen) {
+			if (panels[i]->list && lv_obj_is_scrolling(panels[i]->list)) {
+				lv_timer_resume(timer);
+				return;
+			}
 			window_update(panels[i]);
 			return;
 		}
