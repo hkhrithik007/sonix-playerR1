@@ -11,6 +11,7 @@
 #include "src/system/core/lang.h"
 #include "src/system/core/utils.h"
 #include "src/system/device/clock.h"
+#include "src/system/device/power.h"
 #include "src/system/library/library.h"
 #include "src/system/library/listeningstats.h"
 #include <pthread.h>
@@ -53,6 +54,7 @@ static int seen_day, data_day;
 static bool busy, dirty, changing_period;
 static bool year_focus_pending;
 static uint32_t last_refresh, session_checked, art_checked;
+static lv_timer_t *tick_timer;
 static const char *const period_tags[] = {"stats_week", "stats_month", "stats_year", "stats_all"};
 static const char *const kind_tags[] = {"stats_top_artists", "stats_top_albums", "stats_top_tracks"};
 static pthread_mutex_t result_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -718,6 +720,8 @@ static void see_all(lv_event_t *e) {
 	switch_screen(statslist_screen);
 }
 static void loaded(lv_event_t *e) {
+	if (tick_timer)
+		lv_timer_resume(tick_timer);
 	if (lv_event_get_target(e) == statspage_screen && period == STATS_YEAR) {
 		year_focus_pending = true;
 	}
@@ -737,6 +741,24 @@ static void unload_start(lv_event_t *e) {
 	ticket++;
 	for (int i = 0; i < STATS_ROWS; i++)
 		release_row(i);
+}
+static void unloaded(lv_event_t *e) {
+	(void)e;
+	if (visible())
+		return;
+	if (tick_timer)
+		lv_timer_pause(tick_timer);
+	for (int i = 0; i < ART_CACHE_COUNT; i++) {
+		if (art_cache[i].path[0]) {
+			cover_free(&art_cache[i].art);
+			art_cache[i].path[0] = '\0';
+			art_cache[i].refs = 0;
+		}
+	}
+	if (!busy) {
+		free(data);
+		data = NULL;
+	}
 }
 static void scrolled(lv_event_t *e) {
 	(void)e;
@@ -763,6 +785,7 @@ void statspage_init(gui_config_t *cfg) {
 		player_sheet_attach_drag(bodies[p], true);
 		lv_obj_add_event_cb(screens[p], loaded, LV_EVENT_SCREEN_LOADED, NULL);
 		lv_obj_add_event_cb(screens[p], unload_start, LV_EVENT_SCREEN_UNLOAD_START, NULL);
+		lv_obj_add_event_cb(screens[p], unloaded, LV_EVENT_SCREEN_UNLOADED, NULL);
 		for (int i = 0; i < 4; i++) {
 			int bw = (width - 3 * STATS_GAP) / 4;
 			lv_obj_t *button =
@@ -882,5 +905,7 @@ void statspage_init(gui_config_t *cfg) {
 		lv_obj_set_clickable(extents[p], false);
 	}
 	theme_register_refresh(refresh_theme);
-	lv_timer_create(tick, 75, NULL);
+	tick_timer = lv_timer_create(tick, 75, NULL);
+	lv_timer_pause(tick_timer);
+	power_pause_in_standby(tick_timer);
 }

@@ -10,6 +10,7 @@
 #include "listeningstats.h"
 #include "src/system/audio/audio.h"
 #include "src/system/device/clock.h"
+#include "src/system/device/power.h"
 #include "src/system/library/library.h"
 #include "src/system/listenbrainz/listenbrainz.h"
 #include "src/system/playback/audiobook.h"
@@ -221,4 +222,7 @@ static void tick_cb(lv_timer_t *timer) {
 	}
 }
 
-void playcount_init(void) { lv_timer_create(tick_cb, TICK_MS, NULL); }
+void playcount_init(void) {
+	lv_timer_t *t = lv_timer_create(tick_cb, TICK_MS, NULL);
+	power_slow_in_standby(t, 4000);
+}
