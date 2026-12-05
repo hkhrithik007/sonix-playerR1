@@ -15,6 +15,7 @@
 #include "src/gui/library/medialist.h"
 #include "src/gui/nowplaying/coverflow.h"
 #include "src/gui/nowplaying/player.h"
+#include "src/gui/shell/sx_mini.h"
 #include "src/gui/settings/artistexceptions.h"
 #include "src/gui/settings/listenbrainzsettings.h"
 #include "src/gui/shell/confirm.h"
@@ -1636,6 +1637,26 @@ static void album_head_cb(lv_event_t *e) {
 }
 
 static lv_obj_t *nowplaying_at_boot_switch;
+static lv_obj_t *np_ui_pill[2];
+static lv_obj_t *np_bar_pill[2];
+
+static void np_ui_refresh(void) {
+	int ui = player_sonix_ui() ? 1 : 0;
+	for (int i = 0; i < 2; i++)
+		settingsrow_pill_active(np_ui_pill[i], i == ui);
+	for (int i = 0; i < 2; i++)
+		settingsrow_pill_active(np_bar_pill[i], sx_mini_mode() == i);
+}
+
+static void np_ui_cb(lv_event_t *e) {
+	player_set_sonix_ui((int)(intptr_t)lv_event_get_user_data(e) == 1);
+	np_ui_refresh();
+}
+
+static void np_bar_cb(lv_event_t *e) {
+	sx_mini_set_mode((int)(intptr_t)lv_event_get_user_data(e));
+	np_ui_refresh();
+}
 
 static void nowplaying_at_boot_cb(lv_event_t *e) {
 	config_set_bool("music", "nowplaying_at_boot", lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
@@ -1849,6 +1870,17 @@ static void build_nowplaying_page(gui_config_t *cfg) {
 	if (config_get_bool("music", "nowplaying_at_boot", false)) {
 		lv_obj_add_state(nowplaying_at_boot_switch, LV_STATE_CHECKED);
 	}
+
+	lv_obj_t *pills = NULL;
+	settingsrow_pills(container, "appearance_player_ui", &pills);
+	np_ui_pill[0] = settingsrow_pill(pills, "appearance_player_rage", 0, np_ui_cb);
+	np_ui_pill[1] = settingsrow_pill(pills, "appearance_player_sonix", 1, np_ui_cb);
+
+	settingsrow_pills(container, "appearance_mini_player", &pills);
+	np_bar_pill[SX_MINI_NORMAL] = settingsrow_pill(pills, "appearance_mini_normal", SX_MINI_NORMAL, np_bar_cb);
+	np_bar_pill[SX_MINI_COMPACT] = settingsrow_pill(pills, "appearance_mini_compact", SX_MINI_COMPACT, np_bar_cb);
+	np_ui_refresh();
+	theme_register_refresh(np_ui_refresh);
 
 	switcher_attach_back_gesture(nowplaying_screen);
 }

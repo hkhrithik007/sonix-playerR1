@@ -188,6 +188,10 @@ void player_playback_mode_menu(void);
 bool player_shuffle_on(void);
 void player_shuffle_toggle(void);
 
+// Legacy Sonix OS (full-bleed square cover + blurred control backdrop) vs Rage OS UI.
+bool player_sonix_ui(void);
+void player_set_sonix_ui(bool on);
+
 // The words (lyrics): whether the playing file can have them (a file on the
 // card that is not a book), whether they are up, and up or away. The menu's
 // "Lyrics" line -- the swipe on the artwork that pulled them in before 2.0 is

@@ -45,6 +45,7 @@ static lv_obj_t *rounded_corners_toggle;
 static lv_obj_t *large_rows_toggle;
 static lv_obj_t *mini_mode_pill[2];
 static lv_obj_t *mini_mode_note;
+static lv_obj_t *player_ui_pill[2];
 static lv_obj_t *text_size_pill[2]; // normal / large
 // The status bar draws the battery either way; this setting is only about the
 // number beside it, and is on by default.
@@ -101,6 +102,19 @@ static void mini_mode_cb(lv_event_t *e) {
 		return;
 	sx_mini_set_mode((int)(intptr_t)lv_event_get_user_data(e));
 	refresh_mini_mode();
+}
+
+static void refresh_player_ui(void) {
+	int active = player_sonix_ui() ? 1 : 0;
+	for (int i = 0; i < 2; i++)
+		settingsrow_pill_active(player_ui_pill[i], i == active);
+}
+
+static void player_ui_cb(lv_event_t *e) {
+	if (switcher_back_drag_active())
+		return;
+	player_set_sonix_ui((int)(intptr_t)lv_event_get_user_data(e) == 1);
+	refresh_player_ui();
 }
 
 static void refresh_text_size_pills(void) {
@@ -346,6 +360,12 @@ void appearance_init(gui_config_t *cfg) {
 	lv_obj_set_height(mini_mode_note, LV_SIZE_CONTENT);
 	refresh_mini_mode();
 	theme_register_refresh(refresh_mini_mode);
+
+	settingsrow_pills(container, "appearance_player_ui", &pills);
+	player_ui_pill[0] = settingsrow_pill(pills, "appearance_player_rage", 0, player_ui_cb);
+	player_ui_pill[1] = settingsrow_pill(pills, "appearance_player_sonix", 1, player_ui_cb);
+	refresh_player_ui();
+	theme_register_refresh(refresh_player_ui);
 
 	// Additive options follow the existing controls; no existing row is moved.
 	static const char *families[] = {"palette_graphite", "palette_mono", "palette_vivid", "palette_lcd", "palette_terminal", "palette_terminal_color", "palette_night_city", "palette_2077", "palette_netrunner"};

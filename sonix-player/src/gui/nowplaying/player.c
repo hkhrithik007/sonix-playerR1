@@ -109,6 +109,8 @@ static void update_repeat_button(void);
 
 // Sonix UI 2.0 (see the section of that name further down).
 static int np_panel_h;			  // SX_NP_PANEL_H: the panel at the bottom
+static bool sonix_ui;
+static lv_obj_t *menu_bg_img;
 static lv_obj_t *cover_thumb_img; // the album's 240 px thumbnail, stretched, until the picture lands
 static void cover_gesture_cb(lv_event_t *e);
 static void np_chain_build(lv_obj_t *parent);
@@ -633,7 +635,7 @@ static void apply_playback_status(audio_status_t status) {
 	// This runs from every poll, twice a second: written only when it changes.
 	sx_set_src(play_btn_icon, live_mode ? (playing ? &icon_stop : &icon_play) : (playing ? &icon_pause : &icon_play));
 	// 2.0: the glyph on the white disc is the album's dark ink (np_ink).
-	sx_set_recolor(play_btn_icon, sx_pal()->mini_on_action);
+	sx_set_recolor(play_btn_icon, sonix_ui ? chrome_accent() : sx_pal()->mini_on_action);
 
 	// Keep polling either way, just less often when nothing is playing. The
 	// timer must never be paused here: a track change is briefly reported as
@@ -902,15 +904,20 @@ static lv_timer_t *cover_poll_timer;
 static void cover_poll_start(void);
 static void prefetch_next_cover(void);
 
-static int cover_art_side(void) { return cover_box_h - 132; }
+static int cover_art_side(void) { return sonix_ui ? cover_box_w : (cover_box_h - 132); }
 
 static void cover_art_layout(void) {
 	if (!cover_art)
 		return;
 	int side = cover_art_side();
 	lv_obj_set_size(cover_art, side, side);
-	lv_obj_align(cover_art, LV_ALIGN_TOP_MID, 0, 124);
-	lv_obj_set_style_radius(cover_art, SX_ROW_THUMB_R, 0);
+	if (sonix_ui) {
+		lv_obj_align(cover_art, LV_ALIGN_TOP_LEFT, 0, 0);
+		lv_obj_set_style_radius(cover_art, 0, 0);
+	} else {
+		lv_obj_align(cover_art, LV_ALIGN_TOP_MID, 0, 124);
+		lv_obj_set_style_radius(cover_art, SX_ROW_THUMB_R, 0);
+	}
 	lv_obj_set_style_bg_color(cover_art, sx_pal()->mini_cover_tone, 0);
 	if (cover_thumb_img)
 		lv_obj_set_size(cover_thumb_img, side, side);
@@ -960,11 +967,11 @@ static void paint_player_chrome(void) {
 		lv_obj_remove_local_style_prop(icon_objs[i], LV_STYLE_IMAGE_RECOLOR_OPA, 0);
 	}
 	if (play_btn) {
-		lv_obj_set_style_bg_color(play_btn, sx_pal()->mini_action, 0);
+		lv_obj_set_style_bg_color(play_btn, sonix_ui ? lv_color_white() : sx_pal()->mini_action, 0);
 		lv_obj_set_style_bg_opa(play_btn, LV_OPA_COVER, 0);
 	}
 	if (play_btn_icon) {
-		lv_obj_set_style_image_recolor(play_btn_icon, sx_pal()->mini_on_action, 0);
+		lv_obj_set_style_image_recolor(play_btn_icon, sonix_ui ? chrome_accent() : sx_pal()->mini_on_action, 0);
 		lv_obj_set_style_image_recolor_opa(play_btn_icon, LV_OPA_COVER, 0);
 	}
 	back_btn_over_cover(false);
@@ -1067,7 +1074,7 @@ static void lyrics_repaint_lit(void);
 // moment can have moved: the play/pause disc and the repeat/shuffle mode.
 static void paint_transport_tint(void) {
 	if (play_btn_icon) {
-		lv_obj_set_style_image_recolor(play_btn_icon, sx_pal()->mini_on_action, 0);
+		lv_obj_set_style_image_recolor(play_btn_icon, sonix_ui ? chrome_accent() : sx_pal()->mini_on_action, 0);
 		lv_obj_set_style_image_recolor_opa(play_btn_icon, LV_OPA_COVER, 0);
 	}
 	if (repeat_btn_icon) {
@@ -2236,6 +2243,14 @@ static void reload_cover(const char *filepath) {
 	lyrics_bg_forget();
 
 	sx_artview_release_cover(&current_cover);
+	if (menu_bg_img) {
+		sx_artview_detach(menu_bg_img);
+		lv_image_set_src(menu_bg_img, NULL);
+		lv_obj_set_hidden(menu_bg_img, true);
+	}
+	if (player_menu) {
+		lv_obj_set_style_bg_opa(player_menu, LV_OPA_COVER, 0);
+	}
 	sx_artview_release_cover(&current_backdrop);
 	bar_over_player_update();
 
@@ -2376,6 +2391,18 @@ static void apply_cover_result(void) {
 		if (new_backdrop.pixels) {
 			current_backdrop = new_backdrop;
 			current_backdrop.dsc.data = current_backdrop.pixels;
+		}
+		if (menu_bg_img && player_menu) {
+			if (sonix_ui && current_backdrop.pixels) {
+				sx_artview_bind(menu_bg_img, &current_backdrop.dsc, current_backdrop.display_generation);
+				lv_obj_set_hidden(menu_bg_img, false);
+				lv_obj_set_style_bg_opa(player_menu, LV_OPA_TRANSP, 0);
+			} else {
+				sx_artview_detach(menu_bg_img);
+				lv_image_set_src(menu_bg_img, NULL);
+				lv_obj_set_hidden(menu_bg_img, true);
+				lv_obj_set_style_bg_opa(player_menu, LV_OPA_COVER, 0);
+			}
 		}
 		// The picture itself is up: the stretched thumbnail that stood in for
 		// it goes, and the mini player gets a copy when the library had none.
@@ -4334,8 +4361,8 @@ static void menu_style_for_layout(void) {
 	if (!player_menu) {
 		return;
 	}
-	lv_obj_set_style_pad_top(player_menu, NP_PANEL_PAD_TOP, 0);
-	lv_obj_set_style_pad_bottom(player_menu, SX_NP_PANEL_R + NP_PANEL_PAD_BOTTOM, 0);
+	lv_obj_set_style_pad_top(player_menu, sonix_ui ? 14 : NP_PANEL_PAD_TOP, 0);
+	lv_obj_set_style_pad_bottom(player_menu, sonix_ui ? 14 : (SX_NP_PANEL_R + NP_PANEL_PAD_BOTTOM), 0);
 	lv_obj_set_style_pad_row(player_menu, 0, 0);
 	lv_flex_align_t main = LV_FLEX_ALIGN_START;
 	lv_obj_set_flex_align(player_menu, main, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -4896,7 +4923,7 @@ static void upnext_update(void) {
 
 static void np_layout_changed(void) {
 	if (upnext_chip) {
-		lv_obj_set_hidden(upnext_chip, false);
+		lv_obj_set_hidden(upnext_chip, sonix_ui);
 		lv_obj_remove_style(upnext_chip, &sx_style_surface, 0);
 		lv_obj_align(upnext_chip, LV_ALIGN_TOP_RIGHT, -NP_CHIP_RIGHT, upnext_y());
 	}
@@ -5040,7 +5067,7 @@ static void np_chain_refresh(const device_state_t *state) {
 	np_chain_compose(state, text, sizeof(text), &warn);
 	// Source/output details arrive after the track selection. Keep their band
 	// reserved while enabled so the seek target never moves as the text settles.
-	bool show = btline_enabled();
+	bool show = !sonix_ui && btline_enabled();
 	if (lv_obj_is_hidden(chain_row) == show) {
 		lv_obj_set_hidden(chain_row, !show);
 	}
@@ -5684,7 +5711,8 @@ void player_init(gui_config_t *cfg) {
 	// its top corners rounded. The panel object reaches SX_NP_PANEL_R past the
 	// bottom edge so that its own bottom corners -- an object has one radius
 	// for all four -- are off the screen.
-	np_panel_h = SX_NP_PANEL_H;
+	sonix_ui = config_get_bool("ui", "sonix_player_ui", false);
+	np_panel_h = sonix_ui ? ((int)cfg->screen_height - (int)cfg->screen_width) : SX_NP_PANEL_H;
 	int cover_size = (int)cfg->screen_width; // the artwork's width
 	int cover_height = (int)cfg->screen_height - np_panel_h;
 	if (cover_height < 64) {
@@ -5701,16 +5729,23 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_style_bg_color(player_screen, sx_pal()->np_bg, 0);
 	lv_obj_set_style_bg_opa(player_screen, LV_OPA_COVER, 0);
 
+	menu_bg_img = lv_image_create(player_screen);
+	lv_obj_set_size(menu_bg_img, cfg->screen_width, menu_height);
+	lv_obj_set_pos(menu_bg_img, 0, (int)cfg->screen_height - menu_height);
+	lv_image_set_inner_align(menu_bg_img, LV_IMAGE_ALIGN_COVER);
+	lv_obj_set_clickable(menu_bg_img, false);
+	lv_obj_set_hidden(menu_bg_img, true);
+
 	// The panel: title, chain, bar, clocks and transport on the same canvas.
 	player_menu = lv_obj_create(player_screen);
-	lv_obj_set_size(player_menu, cfg->screen_width, menu_height + SX_NP_PANEL_R);
+	lv_obj_set_size(player_menu, cfg->screen_width, menu_height + (sonix_ui ? 0 : SX_NP_PANEL_R));
 	lv_obj_set_pos(player_menu, 0, (int)cfg->screen_height - menu_height);
 	lv_obj_set_style_bg_color(player_menu, sx_pal()->np_bg, 0);
 	lv_obj_set_style_bg_opa(player_menu, LV_OPA_COVER, 0);
 	lv_obj_set_flex_flow(player_menu, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_style_border_width(player_menu, 0, 0);
 	lv_obj_set_style_shadow_width(player_menu, 0, 0);
-	lv_obj_set_style_radius(player_menu, SX_NP_PANEL_R, 0);
+	lv_obj_set_style_radius(player_menu, sonix_ui ? 0 : SX_NP_PANEL_R, 0);
 	lv_obj_set_style_pad_hor(player_menu, NP_PANEL_PAD_H, 0);
 	menu_style_for_layout();
 	lv_obj_set_scrollable(player_menu, false);
@@ -6166,7 +6201,67 @@ void player_init(gui_config_t *cfg) {
 	// the neutral palette), and the news from covertone of tones and
 	// thumbnails that have landed -- one of them may be the playing album's.
 	np_paint_backgrounds();
+	np_layout_changed();
 	covertonefan_add(np_covertone_changed);
 
 	theme_register_refresh(player_refresh_theme);
+}
+
+bool player_sonix_ui(void) { return sonix_ui; }
+
+void player_set_sonix_ui(bool on) {
+	if (sonix_ui == on) {
+		return;
+	}
+	sonix_ui = on;
+	config_set_bool("ui", "sonix_player_ui", on);
+	config_save();
+	if (!player_screen || !player_menu || !cover_panel) {
+		return;
+	}
+
+	int sw = lv_obj_get_width(player_screen);
+	int sh = lv_obj_get_height(player_screen);
+	np_panel_h = sonix_ui ? (sh - sw) : SX_NP_PANEL_H;
+	cover_box_w = sw;
+	cover_box_h = sh - np_panel_h;
+	if (cover_box_h < 64) {
+		cover_box_h = 64;
+	}
+	backdrop_w = sw;
+	backdrop_h = np_panel_h;
+
+	lv_obj_set_size(cover_panel, cover_box_w, cover_box_h);
+	lv_obj_set_size(player_menu, sw, np_panel_h + (sonix_ui ? 0 : SX_NP_PANEL_R));
+	lv_obj_set_pos(player_menu, 0, sh - np_panel_h);
+	lv_obj_set_style_radius(player_menu, sonix_ui ? 0 : SX_NP_PANEL_R, 0);
+	if (menu_bg_img) {
+		lv_obj_set_size(menu_bg_img, sw, np_panel_h);
+		lv_obj_set_pos(menu_bg_img, 0, sh - np_panel_h);
+		if (sonix_ui && current_backdrop.pixels) {
+			sx_artview_bind(menu_bg_img, &current_backdrop.dsc, current_backdrop.display_generation);
+			lv_obj_set_hidden(menu_bg_img, false);
+			lv_obj_set_style_bg_opa(player_menu, LV_OPA_TRANSP, 0);
+		} else {
+			sx_artview_detach(menu_bg_img);
+			lv_image_set_src(menu_bg_img, NULL);
+			lv_obj_set_hidden(menu_bg_img, true);
+			lv_obj_set_style_bg_opa(player_menu, LV_OPA_COVER, 0);
+		}
+	}
+
+	menu_style_for_layout();
+	cover_art_layout();
+	np_layout_changed();
+	device_state_t st;
+	device_state_get(&st);
+	np_chain_refresh(&st);
+	paint_player_chrome();
+	paint_transport_tint();
+
+	if (cover_shown_path[0]) {
+		char path[sizeof(cover_shown_path)];
+		snprintf(path, sizeof(path), "%s", cover_shown_path);
+		reload_cover(path);
+	}
 }
