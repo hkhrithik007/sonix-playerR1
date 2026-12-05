@@ -4363,6 +4363,12 @@ static void menu_style_for_layout(void) {
 	}
 	lv_obj_set_style_pad_top(player_menu, sonix_ui ? 14 : NP_PANEL_PAD_TOP, 0);
 	lv_obj_set_style_pad_bottom(player_menu, sonix_ui ? 14 : (SX_NP_PANEL_R + NP_PANEL_PAD_BOTTOM), 0);
+	if (fav_btn_obj) {
+		lv_obj_set_height(fav_btn_obj, sonix_ui ? 48 : 80);
+	}
+	if (format_label) {
+		lv_obj_set_hidden(format_label, !sonix_ui);
+	}
 	lv_obj_set_style_pad_row(player_menu, 0, 0);
 	lv_flex_align_t main = LV_FLEX_ALIGN_START;
 	lv_obj_set_flex_align(player_menu, main, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -5825,7 +5831,7 @@ void player_init(gui_config_t *cfg) {
 
 	lv_obj_t *fav_btn = lv_btn_create(song_side);
 	fav_btn_obj = fav_btn;
-	lv_obj_set_size(fav_btn, 88, 80);
+	lv_obj_set_size(fav_btn, 88, sonix_ui ? 48 : 80);
 	lv_obj_set_style_bg_opa(fav_btn, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(fav_btn, 0, 0);
 	lv_obj_set_style_shadow_width(fav_btn, 0, 0);
@@ -5840,7 +5846,7 @@ void player_init(gui_config_t *cfg) {
 	lv_label_set_text(format_label, "");
 	lv_obj_add_style(format_label, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(format_label, &font_ui_18, 0);
-	lv_obj_set_hidden(format_label, true);
+	lv_obj_set_hidden(format_label, !sonix_ui);
 
 	np_chain_build(player_menu);
 
@@ -6256,6 +6262,7 @@ void player_set_sonix_ui(bool on) {
 	device_state_t st;
 	device_state_get(&st);
 	np_chain_refresh(&st);
+	update_format_label(&st);
 	paint_player_chrome();
 	paint_transport_tint();
 
