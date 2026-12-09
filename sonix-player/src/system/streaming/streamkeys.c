@@ -23,6 +23,8 @@ static char tidal_client_id[64];
 static char tidal_client_secret[128];
 static char podcast_key[64];
 static char podcast_secret[128];
+static char lastfm_key[64];
+static char lastfm_secret[64];
 static char yandex_client_id[64];
 static char yandex_client_secret[64];
 static char yandex_sign_key[64];
@@ -106,6 +108,14 @@ static void parse_line(char *line, char section[32]) {
 		} else if (strcmp(key, "api_secret") == 0) {
 			dest = podcast_secret;
 			dest_size = sizeof(podcast_secret);
+		}
+	} else if (strcmp(section, "lastfm") == 0) {
+		if (strcmp(key, "api_key") == 0) {
+			dest = lastfm_key;
+			dest_size = sizeof(lastfm_key);
+		} else if (strcmp(key, "api_secret") == 0) {
+			dest = lastfm_secret;
+			dest_size = sizeof(lastfm_secret);
 		}
 	} else if (strcmp(section, "yandex") == 0) {
 		if (strcmp(key, "client_id") == 0) {
@@ -295,6 +305,8 @@ const char *streamkeys_tidal_client_secret(void) { return or_null(tidal_client_s
 
 const char *streamkeys_podcast_key(void) { return or_null(podcast_key); }
 const char *streamkeys_podcast_secret(void) { return or_null(podcast_secret); }
+const char *streamkeys_lastfm_key(void) { return or_null(lastfm_key); }
+const char *streamkeys_lastfm_secret(void) { return or_null(lastfm_secret); }
 
 const char *streamkeys_yandex_client_id(void) { return or_null(yandex_client_id); }
 const char *streamkeys_yandex_client_secret(void) { return or_null(yandex_client_secret); }

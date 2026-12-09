@@ -67,6 +67,7 @@
 #include "src/system/device/usb.h"
 #include "src/system/gearboy/gbdb.h"
 #include "src/system/gearboy/gearboy.h"
+#include "src/system/lastfm/lastfm.h"
 #include "src/system/library/library.h"
 #include "src/system/library/playcount.h"
 #include "src/system/library/playlists.h"
@@ -2285,6 +2286,7 @@ int main(int argc, char **argv) {
 	// Accounts brought on the card as files (cardimport.h): looked for once
 	// the card's root is known, below.
 	subsonicimport_init();
+	lastfm_init();
 
 	lv_init();
 

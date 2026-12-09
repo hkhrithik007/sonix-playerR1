@@ -34,6 +34,7 @@
 #include "src/system/device/sysinfo.h"
 #include "src/system/device/usb.h"
 #include "src/system/gearboy/gearboy.h"
+#include "src/system/lastfm/lastfm.h"
 #include "src/system/library/audiobookdb.h"
 #include "src/system/library/library.h"
 #include "src/system/net/wifi.h"
@@ -671,7 +672,7 @@ static bool wifi_in_use(void) {
 		   dlna_get_enabled() || sonixlink_get_enabled() ||
 		   wifitransfer_get_enabled() || stream_provider_any_network_wanted() ||
 		   podcastcache_downloading_id() > 0 || podcastcache_network_wanted() || podcastdl_busy() ||
-		   ota_busy();
+		   lastfm_network_wanted() || ota_busy();
 }
 
 // Pushes the next suspend attempt out by the anti-hammer delay. A radio that has

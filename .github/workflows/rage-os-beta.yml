@@ -328,89 +328,6 @@ jobs:
           echo "Latest official HiBy R1 firmware is ready."
 
       # ============================================================
-      # CREATE / SEAL STREAMING KEYS
-      # ============================================================
-      - name: Create and seal ListenBrainz streaming key
-        working-directory: sonix-player
-        shell: bash
-        env:
-          LISTENBRAINZ_API_KEY: ${{ secrets.LISTENBRAINZ_API_KEY }}
-        run: |
-          set -euo pipefail
-
-          echo "============================================"
-          echo "PREPARING LISTENBRAINZ STREAMING KEY"
-          echo "============================================"
-
-          test -f streaming-keys.ini.example
-          test -f tools/seal_streamkeys.py
-          test -n "${LISTENBRAINZ_API_KEY:-}" || {
-            echo "ERROR: LISTENBRAINZ_API_KEY GitHub Secret is empty."
-            exit 1
-          }
-
-          cp -f streaming-keys.ini.example streaming-keys.ini
-          python3 - <<'PYKEY'
-          import os
-          import re
-          from pathlib import Path
-
-          path = Path("streaming-keys.ini")
-          text = path.read_text(encoding="utf-8")
-          api_key = os.environ["LISTENBRAINZ_API_KEY"].strip()
-
-          if not api_key:
-              raise SystemExit("ERROR: LISTENBRAINZ_API_KEY GitHub Secret is empty.")
-          if "\n" in api_key or "\r" in api_key:
-              raise SystemExit("ERROR: LISTENBRAINZ_API_KEY must be a single line.")
-          if not 10 <= len(api_key) <= 200 or not re.fullmatch(r"[A-Za-z0-9._~-]+", api_key):
-              raise SystemExit("ERROR: LISTENBRAINZ_API_KEY is not a valid ListenBrainz user token.")
-
-          match = re.search(
-              r"(?ms)^\[listenbrainz\][ \t]*\r?$.*?(?=^\[[^]]+\][ \t]*\r?$|\Z)",
-              text,
-          )
-          if not match:
-              raise SystemExit(
-                  "ERROR: [listenbrainz] section was not found "
-                  "in streaming-keys.ini.example."
-              )
-
-          section = match.group(0)
-          if not re.search(r"(?m)^[ \t]*api_key[ \t]*=", section):
-              raise SystemExit(
-                  "ERROR: api_key entry was not found in the [listenbrainz] section."
-              )
-
-          section = re.sub(
-              r"(?m)^([ \t]*api_key[ \t]*=[ \t]*)[^\r\n]*$",
-              lambda found: found.group(1) + api_key,
-              section,
-              count=1,
-          )
-          path.write_text(text[:match.start()] + section + text[match.end():], encoding="utf-8")
-          PYKEY
-
-          chmod 600 streaming-keys.ini
-          echo "ListenBrainz user token inserted into streaming-keys.ini."
-          echo "Sealing streaming keys..."
-          python3 tools/seal_streamkeys.py seal
-          test -s streaming-keys.key
-
-          for PACKED_KEYS in \
-            ../sonix-packer/assets/R1/usr/resource/sonix/components/streaming-keys.bin \
-            ../sonix-packer/assets/R3PII/usr/resource/sonix/components/streaming-keys.bin
-          do
-            test -s "$PACKED_KEYS" || {
-              echo "ERROR: Sealed streaming keys were not found:"
-              echo "$PACKED_KEYS"
-              exit 1
-            }
-          done
-
-          echo "ListenBrainz key sealed for both firmware targets."
-
-      # ============================================================
       # BUILD SONIX PLAYER
       # ============================================================
       - name: Build Sonix Player
@@ -737,24 +654,6 @@ jobs:
             }
 
           # ----------------------------------------------------------
-          # Verify ListenBrainz sealed key payload exists.
-          # ----------------------------------------------------------
-          echo "Checking ListenBrainz sealed key payload..."
-
-          KEYS_SIZE=$(
-            unsquashfs -cat "$ROOTFS_IMAGE" \
-              usr/resource/sonix/components/streaming-keys.bin \
-              | wc -c
-          )
-
-          echo "streaming-keys.bin size: $KEYS_SIZE bytes"
-
-          if [ "$KEYS_SIZE" -le 0 ]; then
-            echo "ERROR: streaming-keys.bin is empty or missing."
-            exit 1
-          fi
-
-          # ----------------------------------------------------------
           # Verify firmware contains the expected main filesystem.
           # ----------------------------------------------------------
           echo "Checking root filesystem contents..."
@@ -928,7 +827,6 @@ jobs:
             echo "- R1 bootloader compatibility marker present"
             echo "- Rootfs chunks present"
             echo "- Sonix Player binary present"
-            echo "- ListenBrainz sealed key payload present"
             echo
             echo "### Result"
             echo

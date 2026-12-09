@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "src/gui/fonts/fonts.h"
+#include "src/gui/library/libraryscan.h"
 #include "src/gui/library/listacts.h"
 #include "src/gui/library/playlistpage.h"
 #include "src/gui/library/rowart.h"
