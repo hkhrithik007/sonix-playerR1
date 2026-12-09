@@ -20,7 +20,7 @@
 // The letters are the layouts real keyboards have. English, Italian, Dutch and
 // Polish carry the same ones, as they do on a phone; what differs is German
 // (QWERTZ and the umlauts), Czech (QWERTZ), Spanish (the ñ), French (AZERTY),
-// Brazilian Portuguese (the ç) and Russian (ЙЦУКЕН). Accented letters come from
+// Brazilian Portuguese (the ç), Norwegian (Æ, Ø and Å) and Russian (ЙЦУКЕН). Accented letters come from
 // holding a key (kblayout_variant), on every layout.
 
 typedef enum {
@@ -34,6 +34,7 @@ typedef enum {
 	KB_LAYOUT_POLISH,
 	KB_LAYOUT_PORTUGUESE,
 	KB_LAYOUT_CZECH,
+	KB_LAYOUT_NORWEGIAN,
 	KB_LAYOUT_COUNT,
 } kblayout_t;
 
