@@ -189,7 +189,7 @@ This is everything Sonix Player can do today, on both the **R1** and the **R3 Pr
 
 ## Power and battery
 
-- **Standby** after the time you choose, and **auto power-off** when nothing is playing.
+- **Standby** after the time you choose, and **auto power-off** when nothing is playing. Standby wait is a slider with preset times from 1 min up to 720 min (12 h), plus a **Custom** field for any minute in `1-720`.
 - **Battery screen when off** - plug in the charger with the player off and you see the battery level. Press the power button to see it again, hold it to start the player.
 - **Charge limit** - stop charging before 100% to make the battery last longer: at 80% on the R1, or anywhere from 80% to 100% on the R3 Pro II. On the R1 you can also limit the charging current to 500 mA.
 - **Low battery** - a warning at 5%, and at 1% the player turns itself off with a 10 second countdown, also in standby.

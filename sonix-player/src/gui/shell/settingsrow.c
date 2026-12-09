@@ -651,6 +651,7 @@ static void make_ticks(lv_obj_t *parent, lv_obj_t *slider, int steps, int y) {
 lv_obj_t *settingsrow_slider(lv_obj_t *parent, const char *name, int steps, lv_obj_t **value_out,
 							 lv_obj_t **slider_out, lv_event_cb_t cb) {
 	lv_obj_t *card = make_card(parent, name, value_out, 140);
+	lv_obj_set_overflow_visible(card, true);
 
 	lv_obj_t *slider = make_slider(card, steps, cb);
 	lv_obj_align(slider, LV_ALIGN_BOTTOM_MID, 0, -18);
@@ -767,41 +768,49 @@ lv_obj_t *settingsrow_switch_card(lv_obj_t *parent, const char *name, const char
 	return card;
 }
 
-// The parts of a toggle+slider card, stored on the card itself so expanding
-// and collapsing it is one call rather than six.
+// The parts of an expandable toggle card, stored on the card itself so
+// expanding and collapsing it is one call. `content` is the single object
+// revealed when open (a slider, a group, etc.).
 typedef struct {
 	lv_obj_t *name;
 	lv_obj_t *toggle;
-	lv_obj_t *value;
-	lv_obj_t *slider;
-	lv_obj_t *ticks; // step marks in one box, so they hide as a group
+	lv_obj_t *content;
 	int closed_h;
 	int open_h;
-} toggle_slider_t;
+} toggle_expand_t;
 
-void settingsrow_toggle_slider_expanded(lv_obj_t *card, bool expanded) {
-	toggle_slider_t *ts = card ? lv_obj_get_user_data(card) : NULL;
-	if (!ts) {
+void settingsrow_toggle_expandable(lv_obj_t *card, lv_obj_t *name, lv_obj_t *toggle, lv_obj_t *content) {
+	toggle_expand_t *te = malloc(sizeof(*te));
+	if (!te) {
+		return;
+	}
+	te->name = name;
+	te->toggle = toggle;
+	te->content = content;
+	te->closed_h = ROW_HEIGHT;
+	te->open_h = (int)lv_obj_get_height(card);
+	lv_obj_set_user_data(card, te);
+}
+
+void settingsrow_toggle_expanded(lv_obj_t *card, bool expanded) {
+	toggle_expand_t *te = card ? lv_obj_get_user_data(card) : NULL;
+	if (!te) {
 		return;
 	}
 
 	if (expanded) {
-		lv_obj_set_height(card, ts->open_h);
-		lv_obj_set_hidden(ts->slider, false);
-		lv_obj_set_hidden(ts->ticks, false);
-		lv_obj_set_hidden(ts->value, false);
+		lv_obj_set_height(card, te->open_h);
+		lv_obj_set_hidden(te->content, false);
 		// Name and switch move up to the card's first line to make room for
-		// the slider below them.
-		lv_obj_align(ts->name, LV_ALIGN_TOP_LEFT, 0, 0);
-		lv_obj_align(ts->toggle, LV_ALIGN_TOP_RIGHT, 0, -4);
+		// the content below them.
+		lv_obj_align(te->name, LV_ALIGN_TOP_LEFT, 0, 0);
+		lv_obj_align(te->toggle, LV_ALIGN_TOP_RIGHT, 0, -4);
 	} else {
-		lv_obj_set_height(card, ts->closed_h);
-		lv_obj_set_hidden(ts->slider, true);
-		lv_obj_set_hidden(ts->ticks, true);
-		lv_obj_set_hidden(ts->value, true);
+		lv_obj_set_height(card, te->closed_h);
+		lv_obj_set_hidden(te->content, true);
 		// Back to an ordinary toggle row.
-		lv_obj_align(ts->name, LV_ALIGN_LEFT_MID, 0, 0);
-		lv_obj_align(ts->toggle, LV_ALIGN_RIGHT_MID, 0, 0);
+		lv_obj_align(te->name, LV_ALIGN_LEFT_MID, 0, 0);
+		lv_obj_align(te->toggle, LV_ALIGN_RIGHT_MID, 0, 0);
 	}
 }
 
@@ -813,64 +822,48 @@ lv_obj_t *settingsrow_toggle_slider(lv_obj_t *parent, const char *name, int step
 	// value sits under the name rather than beside it, because the switch
 	// already owns the top right corner.
 	lv_obj_t *card = make_card(parent, name, NULL, TOGGLE_SLIDER_OPEN_H);
+	lv_obj_set_overflow_visible(card, true);
 
 	lv_obj_t *name_label = lv_obj_get_child(card, 0);
 	lv_obj_align(name_label, LV_ALIGN_TOP_LEFT, 0, 0);
+	lv_label_set_long_mode(name_label, LV_LABEL_LONG_WRAP);
+	lv_obj_set_width(name_label, lv_pct(100));
+	lv_obj_set_style_max_width(name_label, lv_pct(100), 0);
+	lv_obj_set_style_pad_right(name_label, TOGGLE_RESERVED, 0);
 
 	lv_obj_t *toggle = settingsrow_switch(card, toggle_cb);
 	lv_obj_align(toggle, LV_ALIGN_TOP_RIGHT, 0, -4);
 
-	lv_obj_t *value = lv_label_create(card);
+	int pad_l = lv_obj_get_style_pad_left(card, LV_PART_MAIN);
+	int pad_r = lv_obj_get_style_pad_right(card, LV_PART_MAIN);
+	lv_obj_update_layout(card);
+	lv_obj_t *content = lv_obj_create(card);
+	lv_obj_set_width(content, lv_obj_get_width(card));
+	lv_obj_set_height(content, TOGGLE_SLIDER_OPEN_H - 28 - 42);
+	lv_obj_align(content, LV_ALIGN_TOP_LEFT, -pad_l, 42);
+	lv_obj_set_style_bg_opa(content, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_border_width(content, 0, 0);
+	lv_obj_set_style_pad_all(content, 0, 0);
+	lv_obj_set_style_pad_left(content, pad_l, 0);
+	lv_obj_set_style_pad_right(content, pad_r, 0);
+	lv_obj_set_scrollable(content, false);
+	lv_obj_set_event_bubble(content, true);
+
+	lv_obj_t *value = lv_label_create(content);
 	lv_obj_add_style(value, &sx_style_panel_text2, 0);
 	lv_obj_set_style_text_font(value, &font_ui_22, 0);
-	lv_obj_align(value, LV_ALIGN_TOP_LEFT, 0, 42);
+	lv_obj_align(value, LV_ALIGN_TOP_LEFT, 0, 0);
 
-	lv_obj_t *slider = make_slider(card, steps, slider_cb);
+	lv_obj_t *slider = make_slider(content, steps, slider_cb);
 	lv_obj_align(slider, LV_ALIGN_BOTTOM_MID, 0, -10);
 
 	// Step marks as on the plain slider card; without them the control stops
-	// reading as a slider with a handful of positions. They go in a
-	// transparent box of their own so the card can hide them as a group.
+	// reading as a slider with a handful of positions. They live in `content`,
+	// so they hide with the slider when the card collapses.
 	lv_obj_update_layout(card);
+	make_ticks(content, slider, steps, lv_obj_get_y(slider) + (SLIDER_TRACK_HEIGHT - SLIDER_TICK_HEIGHT) / 2);
 
-	lv_obj_t *ticks = lv_obj_create(card);
-	lv_obj_set_size(ticks, lv_obj_get_width(slider), SLIDER_TICK_HEIGHT);
-	// Centred on the track, like settingsrow_slider: parked below the trough
-	// instead, the marks would be left floating under the slider on a card that
-	// expands and collapses.
-	lv_obj_set_pos(ticks, lv_obj_get_x(slider), lv_obj_get_y(slider) + (SLIDER_TRACK_HEIGHT - SLIDER_TICK_HEIGHT) / 2);
-	lv_obj_set_style_bg_opa(ticks, LV_OPA_TRANSP, 0);
-	lv_obj_set_style_border_width(ticks, 0, 0);
-	lv_obj_set_style_pad_all(ticks, 0, 0);
-	lv_obj_set_scrollable(ticks, false);
-	lv_obj_set_clickable(ticks, false);
-	lv_obj_update_layout(ticks);
-
-	for (int i = 1; i < steps - 1 && steps <= SLIDER_TICK_MAX_STEPS; i++) {
-		lv_obj_t *tick = lv_obj_create(ticks);
-		lv_obj_set_size(tick, SLIDER_TICK_WIDTH, SLIDER_TICK_HEIGHT);
-		lv_obj_set_pos(tick, ((lv_obj_get_width(slider) - SLIDER_TICK_WIDTH) * i) / (steps - 1), 0);
-		lv_obj_set_style_radius(tick, LV_RADIUS_CIRCLE, 0);
-		// Same light mark as the plain slider card: it must show on the accent
-		// fill and on the grey trough alike.
-		lv_obj_set_style_bg_color(tick, lv_color_white(), 0);
-		lv_obj_set_style_bg_opa(tick, LV_OPA_60, 0);
-		lv_obj_set_style_border_width(tick, 0, 0);
-		lv_obj_set_clickable(tick, false);
-		lv_obj_set_scrollable(tick, false);
-	}
-
-	toggle_slider_t *ts = malloc(sizeof(*ts));
-	if (ts) {
-		ts->name = name_label;
-		ts->toggle = toggle;
-		ts->value = value;
-		ts->slider = slider;
-		ts->ticks = ticks;
-		ts->closed_h = ROW_HEIGHT;
-		ts->open_h = TOGGLE_SLIDER_OPEN_H;
-		lv_obj_set_user_data(card, ts);
-	}
+	settingsrow_toggle_expandable(card, name_label, toggle, content);
 
 	if (switch_out) {
 		*switch_out = toggle;
