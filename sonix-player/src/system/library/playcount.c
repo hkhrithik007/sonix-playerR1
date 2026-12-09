@@ -12,7 +12,6 @@
 #include "src/system/device/clock.h"
 #include "src/system/device/power.h"
 #include "src/system/library/library.h"
-#include "src/system/listenbrainz/listenbrainz.h"
 #include "src/system/playback/audiobook.h"
 #include "src/system/playback/device_state.h"
 #include "src/system/streaming/podcastcache.h"
@@ -203,23 +202,7 @@ static void tick_cb(lv_timer_t *timer) {
 		}
 	}
 
-	bool listenbrainz = listenbrainz_active();
-	playcount_play_t now = {
-		.generation = play.generation,
-		.playing = live && playing,
-		.skip = live && play.skip,
-		.counts = counts,
-		.boot_start = play.boot_start,
-		.real_start = play.real_start,
-		.duration = live ? (int)(play.duration + 0.5) : 0,
-		.artist = live ? play.artist : "",
-		.title = live ? play.title : "",
-		.album = live ? play.album : "",
-	};
 	pthread_mutex_unlock(&play_lock);
-	if (listenbrainz) {
-		listenbrainz_note_play(&now);
-	}
 }
 
 void playcount_init(void) {

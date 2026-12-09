@@ -2285,7 +2285,6 @@ int main(int argc, char **argv) {
 	// Accounts brought on the card as files (cardimport.h): looked for once
 	// the card's root is known, below.
 	subsonicimport_init();
-	listenbrainz_init();
 
 	lv_init();
 

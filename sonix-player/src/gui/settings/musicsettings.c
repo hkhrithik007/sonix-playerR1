@@ -17,7 +17,6 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/sx_mini.h"
 #include "src/gui/settings/artistexceptions.h"
-#include "src/gui/settings/listenbrainzsettings.h"
 #include "src/gui/shell/confirm.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/settingsrow.h"
@@ -2155,9 +2154,6 @@ void musicsettings_init(gui_config_t *cfg) {
 
 	build_nowplaying_page(cfg);
 	settingsrow_add(container, "musicsettings_now_playing", NULL, switch_screen_cb, nowplaying_screen);
-
-	listenbrainzsettings_init(cfg);
-	settingsrow_add(container, "listenbrainz", NULL, switch_screen_cb, listenbrainzsettings_screen());
 
 	bool bit_perfect_on = config_get_int("audio", "bit_perfect", 0) != 0;
 	settingsrow_toggle(container, "musicsettings_bit_perfect", &bit_perfect_switch, bit_perfect_toggle_cb);
