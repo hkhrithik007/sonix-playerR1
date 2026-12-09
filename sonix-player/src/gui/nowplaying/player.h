@@ -39,6 +39,17 @@ void player_lyrics_refresh_text(void);
 // where the screen shows nothing -- one track, a book, DLNA, a stream.
 bool player_queue_position(int *position, int *count);
 
+// The three arrangements of the now-playing page:
+// Standard (0), Waveform / alternative (1), and Alternative / studio (2).
+typedef enum {
+	PLAYER_LAYOUT_STANDARD = 0,
+	PLAYER_LAYOUT_ALTERNATIVE = 1,
+	PLAYER_LAYOUT_STUDIO = 2,
+} player_layout_t;
+
+player_layout_t player_layout_get(void);
+void player_layout_set(player_layout_t layout);
+
 // Whether the standard player takes its accent from the cover.
 bool player_cover_accent(void);
 void player_cover_accent_set(bool on);

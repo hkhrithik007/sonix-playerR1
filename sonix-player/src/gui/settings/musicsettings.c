@@ -19,6 +19,7 @@
 #include "src/gui/shell/sx_mini.h"
 #include "src/gui/settings/artistexceptions.h"
 #include "src/gui/settings/lastfmsettings.h"
+#include "src/gui/settings/listenbrainzsettings.h"
 #include "src/gui/shell/confirm.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/settingsrow.h"
@@ -1653,6 +1654,25 @@ static void album_head_cb(lv_event_t *e) {
 static lv_obj_t *nowplaying_at_boot_switch;
 static lv_obj_t *np_ui_pill[2];
 static lv_obj_t *np_bar_pill[2];
+static lv_obj_t *layout_pills;
+static lv_obj_t *layout_standard_pill;
+static lv_obj_t *layout_alternative_pill;
+static lv_obj_t *layout_studio_pill;
+
+static void layout_refresh(void) {
+	if (!layout_standard_pill) {
+		return;
+	}
+	player_layout_t chosen = player_layout_get();
+	settingsrow_pill_active(layout_standard_pill, chosen == PLAYER_LAYOUT_STANDARD);
+	settingsrow_pill_active(layout_alternative_pill, chosen == PLAYER_LAYOUT_ALTERNATIVE);
+	settingsrow_pill_active(layout_studio_pill, chosen == PLAYER_LAYOUT_STUDIO);
+}
+
+static void layout_pick_cb(lv_event_t *e) {
+	player_layout_set((player_layout_t)(intptr_t)lv_event_get_user_data(e));
+	layout_refresh();
+}
 
 static void np_ui_refresh(void) {
 	int ui = player_sonix_ui() ? 1 : 0;
@@ -1660,6 +1680,7 @@ static void np_ui_refresh(void) {
 		settingsrow_pill_active(np_ui_pill[i], i == ui);
 	for (int i = 0; i < 2; i++)
 		settingsrow_pill_active(np_bar_pill[i], sx_mini_mode() == i);
+	layout_refresh();
 }
 
 static void np_ui_cb(lv_event_t *e) {
@@ -1886,6 +1907,14 @@ static void build_nowplaying_page(gui_config_t *cfg) {
 	}
 
 	lv_obj_t *pills = NULL;
+	settingsrow_pills(container, "musicsettings_player_layout", &layout_pills);
+	layout_standard_pill =
+		settingsrow_pill(layout_pills, "musicsettings_layout_standard", PLAYER_LAYOUT_STANDARD, layout_pick_cb);
+	layout_alternative_pill =
+		settingsrow_pill(layout_pills, "musicsettings_layout_alternative", PLAYER_LAYOUT_ALTERNATIVE, layout_pick_cb);
+	layout_studio_pill =
+		settingsrow_pill(layout_pills, "musicsettings_layout_studio", PLAYER_LAYOUT_STUDIO, layout_pick_cb);
+
 	settingsrow_pills(container, "appearance_player_ui", &pills);
 	np_ui_pill[0] = settingsrow_pill(pills, "appearance_player_rage", 0, np_ui_cb);
 	np_ui_pill[1] = settingsrow_pill(pills, "appearance_player_sonix", 1, np_ui_cb);
@@ -2172,6 +2201,9 @@ void musicsettings_init(gui_config_t *cfg) {
 
 	lastfmsettings_init(cfg);
 	settingsrow_add(container, "lastfm", NULL, switch_screen_cb, lastfmsettings_screen());
+
+	listenbrainzsettings_init(cfg);
+	settingsrow_add(container, "listenbrainz", NULL, switch_screen_cb, listenbrainzsettings_screen());
 
 	bool bit_perfect_on = config_get_int("audio", "bit_perfect", 0) != 0;
 	settingsrow_toggle(container, "musicsettings_bit_perfect", &bit_perfect_switch, bit_perfect_toggle_cb);

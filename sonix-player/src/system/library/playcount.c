@@ -12,6 +12,7 @@
 #include "src/system/device/clock.h"
 #include "src/system/device/power.h"
 #include "src/system/lastfm/lastfm.h"
+#include "src/system/listenbrainz/listenbrainz.h"
 #include "src/system/library/library.h"
 #include "src/system/playback/audiobook.h"
 #include "src/system/playback/device_state.h"
@@ -204,6 +205,7 @@ static void tick_cb(lv_timer_t *timer) {
 	}
 
 	bool lastfm = lastfm_active();
+	bool listenbrainz = listenbrainz_active();
 	playcount_play_t now = {
 		.generation = play.generation,
 		.playing = live && playing,
@@ -219,6 +221,9 @@ static void tick_cb(lv_timer_t *timer) {
 	pthread_mutex_unlock(&play_lock);
 	if (lastfm) {
 		lastfm_note_play(&now);
+	}
+	if (listenbrainz) {
+		listenbrainz_note_play(&now);
 	}
 }
 

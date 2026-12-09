@@ -52,6 +52,7 @@
 #include "src/system/audio/readahead.h"
 #include "src/system/audio/replaygain.h"
 #include "src/system/audio/usbaudio.h"
+#include "src/system/audio/waveform.h"
 #include "src/system/bluetooth/bluetooth.h"
 #include "src/system/bluetooth/btreceiver.h"
 #include "src/system/core/config.h"
@@ -279,12 +280,67 @@ static int cover_box_w, cover_box_h; // the artwork spans the full screen width
 #define FAV_BTN_W 48
 #define FAV_BTN_H 44
 
+#define WAVE_HEIGHT 64
+#define WAVE_BAR_GAP 3
+#define WAVE_MIN_BAR 3
+#define WAVE_PAST_OPA 255
+#define WAVE_TODO_OPA 80
+
+#define ALT_PAD 16
+#define ALT_FAV_SIZE 64
+#define ALT_PILL_PAD_H 18
+#define ALT_PILL_PAD_V 8
+#define ALT_EXT_CLICK 14
+#define ALT_SURFACE_SAT 34
+#define ALT_SURFACE_LUMA 58
+#define ALT_MARK_SAT 72
+#define ALT_MARK_LUMA 196
+
+#define STUDIO_MARGIN 14
+#define STUDIO_HEAD_H 78
+#define STUDIO_COVER_GAP 24
+#define STUDIO_BADGE_GAP 6
+#define STUDIO_QUALITY_GAP 10
+#define STUDIO_QUALITY_H 30
+#define STUDIO_BOTTOM 10
+#define STUDIO_COVER_MAX_PCT 83
+#define STUDIO_CONTROLS_H 172
+#define PLAYER_MENU_PAD_VER 10
+#define PLAYER_MENU_GAP 12
+
+static player_layout_t layout_choice;
+static bool layout_alt_now;
+static bool layout_studio_now;
+static bool layout_wave_now;
+
 static uint32_t album_tone; // the sleeve's colour, 0 when there is no sleeve
 static bool cover_accent;
 
 static lv_obj_t *song_text_obj; // the title and artist, wherever they live now
 static lv_obj_t *song_side_obj; // the star and the format, likewise
 static void align_title_with_star(void);
+static lv_obj_t *alt_text_col;
+static lv_obj_t *alt_title_pill;
+static lv_obj_t *alt_artist_pill;
+static lv_obj_t *alt_fav_circle;
+static lv_obj_t *wave_box;
+static lv_obj_t *wave_canvas;
+static uint8_t *wave_buf;
+static int wave_w;
+static uint8_t wave_bars[WAVEFORM_BARS];
+static int wave_ready;
+static int wave_drawn = -1;
+static uint32_t wave_drawn_tone = 1;
+
+static lv_obj_t *studio_box;
+static lv_obj_t *studio_head;
+static lv_obj_t *studio_text_col;
+static lv_obj_t *studio_cover;
+static lv_obj_t *studio_empty;
+static lv_obj_t *studio_empty_icon;
+static lv_obj_t *studio_quality;
+static bool studio_up;
+static int studio_box_w, studio_box_h;
 static int backdrop_w, backdrop_h;
 
 static double current_total_length = 0; // cached from the last device_state snapshot, so slider math works between polls
@@ -1058,8 +1114,18 @@ static lv_color_t tone_shaped(int sat, int want) {
 }
 
 static lv_color_t cover_mark(void) { return tone_shaped(72, theme_is_dark() ? 196 : 70); }
+static lv_color_t alt_surface(void) { return tone_shaped(ALT_SURFACE_SAT, ALT_SURFACE_LUMA); }
+static lv_color_t alt_mark(void) { return tone_shaped(ALT_MARK_SAT, ALT_MARK_LUMA); }
+
+static lv_color_t alt_ink(void) {
+	lv_color_t s = alt_surface();
+	return luma_of(s.red, s.green, s.blue) > 140 ? lv_color_hex(0x1A1A1A) : lv_color_white();
+}
 
 static lv_color_t chrome_accent(void) {
+	if (layout_wave_now) {
+		return alt_mark();
+	}
 	if (cover_accent && album_tone) {
 		return cover_mark();
 	}
@@ -1073,8 +1139,11 @@ static void lyrics_repaint_lit(void);
 // The two glyphs that wear the accent, repainted whenever the accent of the
 // moment can have moved: the play/pause disc and the repeat/shuffle mode.
 static void paint_transport_tint(void) {
+	if (play_btn) {
+		lv_obj_set_style_bg_color(play_btn, (sonix_ui || layout_wave_now || layout_studio_now) ? lv_color_white() : sx_pal()->mini_action, 0);
+	}
 	if (play_btn_icon) {
-		lv_obj_set_style_image_recolor(play_btn_icon, sonix_ui ? chrome_accent() : sx_pal()->mini_on_action, 0);
+		lv_obj_set_style_image_recolor(play_btn_icon, (sonix_ui || layout_wave_now || layout_studio_now) ? chrome_accent() : sx_pal()->mini_on_action, 0);
 		lv_obj_set_style_image_recolor_opa(play_btn_icon, LV_OPA_COVER, 0);
 	}
 	if (repeat_btn_icon) {
@@ -1088,14 +1157,95 @@ static void paint_transport_tint(void) {
 	lyrics_repaint_lit(); // the sung line wears it too
 }
 
-// Hides the artist's pill when there is no artist. An empty pill is a blank
-// lozenge sitting on the sleeve for no reason, and a stream between titles has
-// no artist for seconds at a time.
+static void alt_pills_sync(void) {
+	if (!alt_artist_pill || !song_artist_label) {
+		return;
+	}
+	const char *artist = lv_label_get_text(song_artist_label);
+	lv_obj_set_hidden(alt_artist_pill, !(artist && artist[0]));
+}
+
+static void paint_alt_tint(void) {
+	if (!alt_title_pill) {
+		return;
+	}
+	if (!layout_alt_now) {
+		if (song_artist_label) {
+			lv_obj_remove_local_style_prop(song_artist_label, LV_STYLE_TEXT_OPA, 0);
+		}
+		paint_player_chrome();
+		update_fav_button();
+		paint_transport_tint();
+		wave_drawn = -1;
+		return;
+	}
+
+	lv_color_t surface = alt_surface();
+	lv_color_t ink = alt_ink();
+	lv_obj_set_style_bg_color(alt_title_pill, surface, 0);
+	lv_obj_set_style_bg_color(alt_artist_pill, surface, 0);
+	lv_obj_set_style_bg_color(alt_fav_circle, surface, 0);
+	if (song_title_label) {
+		lv_obj_set_style_text_color(song_title_label, ink, 0);
+	}
+	if (song_artist_label) {
+		lv_obj_set_style_text_color(song_artist_label, ink, 0);
+		lv_obj_set_style_text_opa(song_artist_label, LV_OPA_80, 0);
+	}
+	update_fav_button();
+	alt_pills_sync();
+	paint_transport_tint();
+	wave_drawn = -1;
+}
 
 static void paint_player_tint(void) {
 	paint_player_chrome();
+	if (layout_alt_now) {
+		paint_alt_tint();
+		return;
+	}
 	update_fav_button();
 	paint_transport_tint();
+}
+
+static void cover_panel_hit_test_cb(lv_event_t *e) {
+	lv_hit_test_info_t *info = lv_event_get_hit_test_info(e);
+	if (!info || !wave_box || lv_obj_is_hidden(wave_box)) {
+		return;
+	}
+	lv_area_t wave;
+	lv_obj_get_coords(wave_box, &wave);
+	const lv_point_t *p = info->point;
+	if (p->x >= wave.x1 && p->x <= wave.x2 && p->y >= wave.y1 && p->y <= wave.y2) {
+		info->res = false;
+	}
+}
+
+static void slider_over_waveform(bool over) {
+	if (!progress_slider) {
+		return;
+	}
+	if (over && wave_box) {
+		lv_obj_set_parent(progress_slider, wave_box);
+		lv_obj_set_size(progress_slider, lv_pct(100), WAVE_HEIGHT);
+		lv_obj_align(progress_slider, LV_ALIGN_CENTER, 0, 0);
+		lv_obj_set_style_margin_ver(progress_slider, 0, 0);
+		lv_obj_set_style_bg_opa(progress_slider, LV_OPA_TRANSP, LV_PART_MAIN);
+		lv_obj_set_style_bg_opa(progress_slider, LV_OPA_TRANSP, LV_PART_INDICATOR);
+		lv_obj_set_style_opa(progress_slider, LV_OPA_TRANSP, LV_PART_KNOB);
+		lv_obj_move_foreground(progress_slider);
+		return;
+	}
+	if (lv_obj_get_parent(progress_slider) == wave_box) {
+		lv_obj_set_parent(progress_slider, player_menu);
+		lv_obj_move_to_index(progress_slider, lv_obj_get_index(wave_box) + 1);
+	}
+	lv_obj_set_size(progress_slider, lv_pct(100), PROGRESS_TRACK_HEIGHT);
+	lv_obj_set_style_margin_ver(progress_slider, NP_SEEK_MARGIN, 0);
+	lv_obj_remove_local_style_prop(progress_slider, LV_STYLE_BG_OPA, LV_PART_MAIN);
+	lv_obj_set_style_bg_opa(progress_slider, LV_OPA_30, LV_PART_MAIN);
+	lv_obj_remove_local_style_prop(progress_slider, LV_STYLE_BG_OPA, LV_PART_INDICATOR);
+	lv_obj_remove_local_style_prop(progress_slider, LV_STYLE_OPA, LV_PART_KNOB);
 }
 
 // Whether what is playing is an ordinary file on the card.
@@ -2111,6 +2261,10 @@ static void lyrics_bg_arrived(void *user) {
 		lyrics_screen_pic.dsc.data = lyrics_screen_pic.pixels; // struct moved, buffer didn't
 		if (lyrics_progress > 0) {
 			lyrics_look(true);
+		} else if (layout_studio_now && lyrics_background) {
+			sx_artview_bind(lyrics_background, &lyrics_screen_pic.dsc, lyrics_screen_pic.display_generation);
+			lv_obj_set_hidden(lyrics_background, false);
+			lv_obj_move_background(lyrics_background);
 		}
 	} else {
 		cover_free(&job->out);
@@ -2181,22 +2335,436 @@ static void song_info_layout_cb(lv_event_t *e) {
 	align_title_with_star();
 }
 
-static void apply_layout(void) {
-	if (!song_text_obj)
+static int studio_cover_geometry(int *top_out) {
+	int head_top = back_btn_centre_y() - STUDIO_HEAD_H / 2;
+	if (head_top < 2) {
+		head_top = 2;
+	}
+	int top = head_top + STUDIO_HEAD_H + STUDIO_COVER_GAP;
+	int size = studio_box_w * STUDIO_COVER_MAX_PCT / 100;
+	int room = studio_box_h - top - STUDIO_QUALITY_GAP - STUDIO_QUALITY_H - STUDIO_BOTTOM;
+	if (size > room) {
+		size = room;
+	}
+	if (size < 64) {
+		size = 64;
+	}
+	if (top_out) {
+		*top_out = top + (room - size) / 2;
+	}
+	return size;
+}
+
+static void studio_badges_move(lv_obj_t *parent, int y) {
+	lv_obj_t *const marks[] = {live_badge, service_badge, podcast_badge};
+	for (size_t i = 0; i < sizeof(marks) / sizeof(marks[0]); i++) {
+		if (!marks[i]) {
+			continue;
+		}
+		if (parent) {
+			lv_obj_set_parent(marks[i], parent);
+		}
+		lv_obj_align(marks[i], LV_ALIGN_TOP_RIGHT, -STUDIO_MARGIN, y);
+	}
+}
+
+static void studio_place(void) {
+	if (!studio_box) {
 		return;
+	}
+	int screen_w = studio_box_w;
+	int head_top = back_btn_centre_y() - STUDIO_HEAD_H / 2;
+	if (head_top < 2) {
+		head_top = 2;
+	}
+	int cover_y = 0;
+	int size = studio_cover_geometry(&cover_y);
+	int cover_x = (screen_w - size) / 2;
+
+	lv_obj_set_pos(studio_head, STUDIO_MARGIN, head_top);
+	lv_obj_set_size(studio_head, screen_w - 2 * STUDIO_MARGIN, STUDIO_HEAD_H);
+	studio_badges_move(NULL, head_top + STUDIO_HEAD_H + STUDIO_BADGE_GAP);
+
+	lv_obj_set_size(studio_cover, size, size);
+	lv_obj_set_pos(studio_cover, cover_x, cover_y);
+	lv_obj_set_size(studio_empty, size, size);
+	lv_obj_set_pos(studio_empty, cover_x, cover_y);
+	lv_obj_set_size(studio_quality, size, STUDIO_QUALITY_H);
+	lv_obj_set_pos(studio_quality, cover_x, cover_y + size + STUDIO_QUALITY_GAP);
 	lyrics_layout();
-	cover_art_layout();
+}
+
+static void studio_refresh_cover(void) {
+	if (!studio_cover) {
+		return;
+	}
+	bool have = current_cover.pixels != NULL;
+	if (have) {
+		sx_artview_bind(studio_cover, &current_cover.dsc, current_cover.display_generation);
+		lv_obj_set_hidden(studio_cover, false);
+	} else {
+		sx_artview_detach(studio_cover);
+		lv_image_set_src(studio_cover, NULL);
+		lv_obj_set_hidden(studio_cover, true);
+	}
+	if (studio_empty) {
+		lv_obj_set_hidden(studio_empty, have);
+	}
+	if (studio_empty_icon && cover_placeholder_icon) {
+		lv_image_set_src(studio_empty_icon, lv_image_get_src(cover_placeholder_icon));
+		lv_obj_set_style_image_recolor(studio_empty_icon, sx_placeholder_ink(sx_pal()->mini_cover_tone), 0);
+	}
+	if (studio_up && lyrics_background) {
+		if (lyrics_screen_pic.pixels) {
+			sx_artview_bind(lyrics_background, &lyrics_screen_pic.dsc, lyrics_screen_pic.display_generation);
+			lv_obj_set_hidden(lyrics_background, false);
+			lv_obj_move_background(lyrics_background);
+		} else if (!lyrics_look_on) {
+			lv_obj_set_hidden(lyrics_background, true);
+		}
+	}
+}
+
+static void studio_take_back(void) {
+	if (!studio_box) {
+		return;
+	}
+	lv_obj_set_hidden(studio_box, true);
+	if (studio_up) {
+		studio_up = false;
+		if (lyrics_background && !lyrics_look_on) {
+			lv_obj_set_hidden(lyrics_background, true);
+		}
+		if (cover_art) {
+			lv_obj_set_hidden(cover_art, false);
+		}
+		lv_obj_set_height(cover_panel, cover_box_h);
+		if (!lyrics_look_on) {
+			lv_obj_remove_local_style_prop(cover_panel, LV_STYLE_BG_OPA, 0);
+			lv_obj_set_style_bg_color(cover_panel, sx_pal()->np_bg, 0);
+			lv_obj_set_style_bg_opa(cover_panel, LV_OPA_COVER, 0);
+		}
+		if (player_menu) {
+			lv_obj_remove_local_style_prop(player_menu, LV_STYLE_BG_OPA, 0);
+			lv_obj_remove_local_style_prop(player_menu, LV_STYLE_BG_IMAGE_OPA, 0);
+			if (sonix_ui && current_backdrop.pixels && menu_bg_img) {
+				sx_artview_bind(menu_bg_img, &current_backdrop.dsc, current_backdrop.display_generation);
+				lv_obj_set_hidden(menu_bg_img, false);
+				lv_obj_set_style_bg_opa(player_menu, LV_OPA_TRANSP, 0);
+			} else {
+				if (menu_bg_img) {
+					lv_obj_set_hidden(menu_bg_img, true);
+				}
+				lv_obj_set_style_bg_opa(player_menu, LV_OPA_COVER, 0);
+			}
+			lv_obj_set_style_pad_row(player_menu, 0, 0);
+		}
+		cover_show(current_cover.pixels != NULL);
+		if (format_label && song_side_obj) {
+			lv_obj_set_parent(format_label, song_side_obj);
+			lv_obj_set_style_text_align(format_label, LV_TEXT_ALIGN_RIGHT, 0);
+		}
+		lv_obj_t *const marks[] = {live_badge, service_badge, podcast_badge};
+		for (size_t i = 0; i < sizeof(marks) / sizeof(marks[0]); i++) {
+			if (marks[i]) {
+				lv_obj_set_parent(marks[i], cover_panel);
+				lv_obj_align(marks[i], LV_ALIGN_TOP_RIGHT, -BADGE_INSET, badge_top());
+			}
+		}
+	}
+	if (more_btn_obj && controls_row) {
+		lv_obj_set_parent(more_btn_obj, controls_row);
+		lv_obj_set_ignore_layout(more_btn_obj, true);
+		lv_obj_align(more_btn_obj, LV_ALIGN_RIGHT_MID, 0, 0);
+	}
+	if (fav_btn_obj) {
+		lv_obj_set_ignore_layout(fav_btn_obj, false);
+	}
+}
+
+static void studio_put(void) {
+	if (!studio_box) {
+		return;
+	}
+	if (song_title_label) {
+		lv_obj_set_parent(song_title_label, studio_text_col);
+		lv_obj_move_to_index(song_title_label, 0);
+		lv_obj_set_width(song_title_label, lv_pct(100));
+		lv_obj_set_style_max_width(song_title_label, LV_COORD_MAX, 0);
+	}
+	if (song_artist_label) {
+		lv_obj_set_parent(song_artist_label, studio_text_col);
+		lv_obj_move_to_index(song_artist_label, 1);
+		lv_obj_set_width(song_artist_label, lv_pct(100));
+		lv_obj_set_style_max_width(song_artist_label, LV_COORD_MAX, 0);
+	}
+	lv_obj_set_hidden(song_text_obj, true);
+	if (song_side_obj) {
+		lv_obj_set_hidden(song_side_obj, true);
+	}
+	if (format_label) {
+		lv_obj_set_parent(format_label, studio_quality);
+		lv_obj_set_hidden(format_label, false);
+		lv_obj_set_width(format_label, LV_SIZE_CONTENT);
+		lv_obj_set_style_text_align(format_label, LV_TEXT_ALIGN_CENTER, 0);
+	}
+	if (more_btn_obj && studio_head) {
+		lv_obj_set_parent(more_btn_obj, studio_head);
+		lv_obj_set_ignore_layout(more_btn_obj, true);
+		lv_obj_align(more_btn_obj, LV_ALIGN_RIGHT_MID, 0, 0);
+	}
+	if (fav_btn_obj && controls_row) {
+		lv_obj_set_parent(fav_btn_obj, controls_row);
+		lv_obj_set_ignore_layout(fav_btn_obj, true);
+		lv_obj_align(fav_btn_obj, LV_ALIGN_RIGHT_MID, 0, 0);
+	}
+	studio_badges_move(studio_box, 0);
+	studio_up = true;
+	if (cover_art) {
+		lv_obj_set_hidden(cover_art, true);
+	}
+	lv_obj_set_style_bg_opa(cover_panel, LV_OPA_TRANSP, 0);
+	lv_obj_set_height(cover_panel, studio_box_h);
+	if (player_menu) {
+		if (controls_row) {
+			lv_obj_set_ignore_layout(controls_row, false);
+		}
+		lv_obj_set_flex_align(player_menu, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+		lv_obj_set_style_pad_top(player_menu, PLAYER_MENU_PAD_VER, 0);
+		lv_obj_set_style_pad_bottom(player_menu, PLAYER_MENU_PAD_VER + (sonix_ui ? 0 : SX_NP_PANEL_R), 0);
+		lv_obj_set_style_pad_row(player_menu, PLAYER_MENU_GAP, 0);
+		lv_obj_set_style_bg_opa(player_menu, LV_OPA_TRANSP, 0);
+		lv_obj_set_style_bg_image_opa(player_menu, LV_OPA_TRANSP, 0);
+		if (menu_bg_img) {
+			lv_obj_set_hidden(menu_bg_img, true);
+		}
+	}
+	cover_show(current_cover.pixels != NULL);
+	lv_obj_set_hidden(studio_box, false);
+	lv_obj_move_foreground(studio_box);
+	studio_place();
+	studio_refresh_cover();
+}
+
+static void wave_geometry(int *bar_w, int *left) {
+	int w = wave_w;
+	int b = w / WAVEFORM_BARS;
+	if (b < 1) {
+		b = 1;
+	}
+	*bar_w = b;
+	*left = (w - b * WAVEFORM_BARS) / 2;
+}
+
+static int wave_played_px(double position) {
+	int bar_w, left;
+	wave_geometry(&bar_w, &left);
+	double fraction = view_length > 0.1 ? view_value(position) / 1000.0 : 0.0;
+	return left + (int)(fraction * bar_w * WAVEFORM_BARS);
+}
+
+static void wave_paint(int played_px) {
+	if (!wave_buf || !wave_canvas) {
+		return;
+	}
+	int w = wave_w;
+	int h = WAVE_HEIGHT;
+	if (w <= 0) {
+		return;
+	}
+	uint16_t *colour = (uint16_t *)wave_buf;
+	uint8_t *alpha = wave_buf + (size_t)w * h * 2;
+	memset(alpha, 0, (size_t)w * h);
+
+	lv_color_t tint = alt_mark();
+	uint16_t packed = (uint16_t)(((tint.red & 0xF8) << 8) | ((tint.green & 0xFC) << 3) | (tint.blue >> 3));
+	int bar_w, left;
+	wave_geometry(&bar_w, &left);
+	int solid = bar_w - WAVE_BAR_GAP;
+	if (solid < 1) {
+		solid = 1;
+	}
+	int middle = h / 2;
+	int reach = h / 2 - 1 - solid / 2;
+	if (reach < WAVE_MIN_BAR) {
+		reach = WAVE_MIN_BAR;
+	}
+	for (int i = 0; i < WAVEFORM_BARS; i++) {
+		int value = i < wave_ready ? wave_bars[i] : 0;
+		int half = value * reach / 255;
+		if (half < WAVE_MIN_BAR) {
+			half = WAVE_MIN_BAR;
+		}
+		int x0 = left + i * bar_w;
+		for (int dx = 0; dx < solid; dx++) {
+			int x = x0 + dx;
+			if (x < 0 || x >= w) {
+				continue;
+			}
+			uint8_t opa = x < played_px ? WAVE_PAST_OPA : WAVE_TODO_OPA;
+			int d2 = 2 * dx - (solid - 1);
+			int cap = (solid - (int)utils_isqrt32((uint32_t)(solid * solid - d2 * d2))) / 2;
+			for (int y = middle - half + cap; y <= middle + half - cap; y++) {
+				if (y < 0 || y >= h) {
+					continue;
+				}
+				size_t at = (size_t)y * w + x;
+				colour[at] = packed;
+				alpha[at] = opa;
+			}
+		}
+	}
+	lv_obj_invalidate(wave_canvas);
+}
+
+static void wave_preview(double seconds) {
+	if (!layout_wave_now || !wave_canvas || view_length <= 0.1) {
+		return;
+	}
+	int px = wave_played_px(seconds);
+	if (px == wave_drawn) {
+		return;
+	}
+	wave_drawn = px;
+	wave_paint(px);
+}
+
+static void wave_refresh(const char *path, double position) {
+	if (!layout_wave_now || !wave_canvas) {
+		return;
+	}
+	int had = wave_ready;
+	uint8_t before[WAVEFORM_BARS];
+	memcpy(before, wave_bars, sizeof(before));
+	if (path && path[0]) {
+		wave_ready = waveform_get(path, wave_bars);
+	} else {
+		wave_ready = 0;
+	}
+	bool same_shape = wave_ready == had && memcmp(before, wave_bars, (size_t)wave_ready) == 0;
+	int px = wave_played_px(position);
+	uint32_t tone = album_tone;
+	if (px == wave_drawn && same_shape && tone == wave_drawn_tone) {
+		return;
+	}
+	wave_drawn = px;
+	wave_drawn_tone = tone;
+	wave_paint(px);
+}
+
+static void apply_layout(void) {
+	if (!alt_title_pill || !song_text_obj) {
+		return;
+	}
+	studio_take_back();
 	menu_style_for_layout();
+	cover_art_layout();
+
+	if (layout_alt_now) {
+		int room = cover_box_w - 2 * ALT_PAD - ALT_FAV_SIZE - 2 * ALT_PILL_PAD_H - 24;
+		if (song_title_label) {
+			lv_obj_set_parent(song_title_label, alt_title_pill);
+			lv_obj_set_width(song_title_label, LV_SIZE_CONTENT);
+			lv_obj_set_style_max_width(song_title_label, room, 0);
+		}
+		if (song_artist_label) {
+			lv_obj_set_parent(song_artist_label, alt_artist_pill);
+			lv_obj_set_width(song_artist_label, LV_SIZE_CONTENT);
+			lv_obj_set_style_max_width(song_artist_label, room, 0);
+		}
+		if (fav_btn_obj && alt_fav_circle) {
+			lv_obj_set_parent(fav_btn_obj, alt_fav_circle);
+			lv_obj_center(fav_btn_obj);
+		}
+		if (format_label) {
+			lv_obj_set_hidden(format_label, true);
+		}
+		if (song_side_obj) {
+			lv_obj_set_hidden(song_side_obj, true);
+		}
+		lv_obj_set_hidden(song_text_obj, true);
+		lv_obj_set_hidden(alt_text_col, false);
+		lv_obj_set_hidden(alt_fav_circle, false);
+		lv_obj_move_foreground(alt_text_col);
+		lv_obj_move_foreground(alt_fav_circle);
+		if (wave_canvas) {
+			lv_obj_set_hidden(wave_box, false);
+			lv_obj_move_to_index(wave_box, lv_obj_get_index(progress_slider));
+			slider_over_waveform(true);
+		}
+	} else {
+		if (song_title_label) {
+			lv_obj_set_parent(song_title_label, song_text_obj);
+			lv_obj_move_to_index(song_title_label, 0);
+			lv_obj_set_width(song_title_label, lv_pct(100));
+			lv_obj_set_style_max_width(song_title_label, LV_COORD_MAX, 0);
+		}
+		if (song_artist_label) {
+			lv_obj_set_parent(song_artist_label, song_text_obj);
+			lv_obj_move_to_index(song_artist_label, 1);
+			lv_obj_set_width(song_artist_label, lv_pct(100));
+			lv_obj_set_style_max_width(song_artist_label, LV_COORD_MAX, 0);
+		}
+		lv_obj_set_hidden(song_text_obj, false);
+		if (fav_btn_obj && song_side_obj) {
+			lv_obj_set_parent(fav_btn_obj, song_side_obj);
+			lv_obj_move_to_index(fav_btn_obj, 0);
+		}
+		if (format_label) {
+			lv_obj_set_hidden(format_label, !sonix_ui && !layout_studio_now);
+		}
+		if (song_side_obj) {
+			lv_obj_set_hidden(song_side_obj, false);
+		}
+		lv_obj_set_hidden(alt_text_col, true);
+		lv_obj_set_hidden(alt_fav_circle, true);
+		if (layout_wave_now && wave_canvas) {
+			lv_obj_set_hidden(wave_box, false);
+			lv_obj_move_to_index(wave_box, lv_obj_get_index(progress_slider));
+			slider_over_waveform(true);
+		} else {
+			slider_over_waveform(false);
+			if (wave_box) {
+				lv_obj_set_hidden(wave_box, true);
+			}
+		}
+	}
+
+	if (fav_btn_obj) {
+		lv_obj_set_size(fav_btn_obj, layout_alt_now ? ALT_FAV_SIZE : 88,
+						layout_alt_now ? ALT_FAV_SIZE : (sonix_ui ? 48 : 80));
+	}
+	lv_obj_t *const transport[] = {prev_btn_obj, play_btn, next_btn_obj};
+	for (size_t i = 0; i < sizeof(transport) / sizeof(transport[0]); i++) {
+		if (transport[i]) {
+			lv_obj_set_ext_click_area(transport[i], layout_alt_now ? ALT_EXT_CLICK : 0);
+		}
+	}
+
+	if (layout_studio_now) {
+		studio_put();
+	} else {
+		lyrics_layout();
+	}
 	np_layout_changed();
 	align_title_with_star();
-	paint_player_tint();
+	paint_alt_tint();
 	bar_over_player_update();
 }
 
 static void update_layout(const device_state_t *state) {
-	bool lyrics = lyrics_wanted && playing_local_file(state);
-	if (lyrics == lyrics_allowed)
+	bool local = playing_local_file(state);
+	bool lyrics = lyrics_wanted && local;
+	bool studio = layout_choice == PLAYER_LAYOUT_STUDIO;
+	bool wave = layout_choice == PLAYER_LAYOUT_ALTERNATIVE && local;
+	bool alt = wave;
+	if (studio == layout_studio_now && alt == layout_alt_now && wave == layout_wave_now && lyrics == lyrics_allowed &&
+		alt_title_pill) {
 		return;
+	}
+	layout_studio_now = studio;
+	layout_alt_now = alt;
+	layout_wave_now = wave;
 	lyrics_allowed = lyrics;
 	bool same_file = strcmp(state->current_file, lyrics_path) == 0;
 	if (!lyrics)
@@ -2208,7 +2776,9 @@ static void update_layout(const device_state_t *state) {
 }
 
 // Decode artwork at its final display size.
-static void cover_request_size(int *w, int *h) { *w = *h = cover_art_side(); }
+static void cover_request_size(int *w, int *h) {
+	*w = *h = layout_studio_now ? studio_cover_geometry(NULL) : cover_art_side();
+}
 
 // The next track's cover, made and kept in the cache while this one plays, so
 // that skipping to it, or reaching it, finds it ready instead of decoding it
@@ -2255,6 +2825,7 @@ static void reload_cover(const char *filepath) {
 	bar_over_player_update();
 
 	cover_show(false);
+	studio_refresh_cover();
 
 	// Backdrop gone: the chrome goes back to following the theme.
 	paint_player_chrome();
@@ -2425,6 +2996,7 @@ static void apply_cover_result(void) {
 
 		// The words' background, ready before they are pulled in.
 		lyrics_bg_prepare();
+		studio_refresh_cover();
 
 		lv_obj_invalidate(cover_panel);
 		lv_obj_invalidate(player_menu);
@@ -2438,6 +3010,7 @@ static void apply_cover_result(void) {
 		// then My Wave) would otherwise keep the previous sleeve under the
 		// new title. Nothing decoded now, so this takes the copy away.
 		np_mini_from_cover();
+		studio_refresh_cover();
 	}
 	bar_over_player_update();
 	if (lyrics_progress > 0) {
@@ -2591,6 +3164,7 @@ static void refresh_now_playing(void) {
 		// two lines as a track, carrying the two things a radio knows.
 		scrolltext_set(song_title_label, state.metadata.title);
 		scrolltext_set(song_artist_label, state.metadata.artist);
+		alt_pills_sync();
 
 		update_fav_button();
 		update_format_label(&state);
@@ -2608,6 +3182,7 @@ static void refresh_now_playing(void) {
 	// Whose name goes under the title: see metadata_shown_artist().
 	const char *artist = metadata_shown_artist(&state.metadata);
 	scrolltext_set(song_artist_label, artist);
+	alt_pills_sync();
 
 	update_fav_button();
 	update_format_label(&state);
@@ -3214,6 +3789,7 @@ static void update_progress(void) {
 		shown = 0;
 	}
 	set_progress_label(shown, current_total_length);
+	wave_refresh(cover_shown_path, state.progress_current_secs);
 	sx_mini_set_progress(shown, state.live ? 0 : current_total_length);
 	if (state.status == AUDIO_STATUS_PLAYING && !state.live) {
 		device_state_read_ahead(state.progress_current_secs, state.progress_total_secs);
@@ -3621,6 +4197,7 @@ static void progress_slider_event_cb(lv_event_t *e) {
 
 		formatDoubleSeconds(seconds - view_start, progress_label_text, sizeof(progress_label_text));
 		lv_label_set_text(elapsed_label, progress_label_text);
+		wave_preview(seconds);
 	}
 }
 
@@ -3645,6 +4222,7 @@ static void smooth_timer_cb(lv_timer_t *timer) {
 	if (value != lv_slider_get_value(progress_slider)) {
 		lv_slider_set_value(progress_slider, value, LV_ANIM_OFF);
 	}
+	wave_preview(seconds);
 	lyrics_follow(seconds);
 }
 
@@ -3686,6 +4264,23 @@ void player_play_file(const char *filepath) {
 // again. The button glyph is corrected here rather than left to the next poll
 // because half a second of a pause button over a paused track reads as a
 // control that did not take.
+
+player_layout_t player_layout_get(void) { return layout_choice; }
+
+void player_layout_set(player_layout_t layout) {
+	if (layout == layout_choice) {
+		return;
+	}
+	layout_choice = layout;
+	config_set_int("screen", "player_layout_alt", (int)layout);
+	config_save();
+	if (!player_screen) {
+		return;
+	}
+	device_state_t state;
+	device_state_get(&state);
+	update_layout(&state);
+}
 
 bool player_cover_accent(void) { return cover_accent; }
 
@@ -4929,7 +5524,7 @@ static void upnext_update(void) {
 
 static void np_layout_changed(void) {
 	if (upnext_chip) {
-		lv_obj_set_hidden(upnext_chip, sonix_ui);
+		lv_obj_set_hidden(upnext_chip, sonix_ui || layout_studio_now);
 		lv_obj_remove_style(upnext_chip, &sx_style_surface, 0);
 		lv_obj_align(upnext_chip, LV_ALIGN_TOP_RIGHT, -NP_CHIP_RIGHT, upnext_y());
 	}
@@ -5851,6 +6446,27 @@ void player_init(gui_config_t *cfg) {
 
 	np_chain_build(player_menu);
 
+	wave_box = lv_obj_create(player_menu);
+	lv_obj_remove_style_all(wave_box);
+	lv_obj_set_size(wave_box, lv_pct(100), WAVE_HEIGHT);
+	lv_obj_set_scrollable(wave_box, false);
+	lv_obj_set_hidden(wave_box, true);
+	{
+		wave_w = (int)cfg->screen_width - 2 * cfg->padding;
+		if (wave_w < WAVEFORM_BARS) {
+			wave_w = WAVEFORM_BARS;
+		}
+		wave_buf = malloc((size_t)wave_w * WAVE_HEIGHT * 3);
+		if (wave_buf) {
+			memset(wave_buf, 0, (size_t)wave_w * WAVE_HEIGHT * 3);
+			wave_canvas = lv_canvas_create(wave_box);
+			lv_canvas_set_buffer(wave_canvas, wave_buf, wave_w, WAVE_HEIGHT, LV_COLOR_FORMAT_RGB565A8);
+			lv_obj_set_size(wave_canvas, wave_w, WAVE_HEIGHT);
+			lv_obj_align(wave_canvas, LV_ALIGN_CENTER, 0, 0);
+			lv_obj_set_clickable(wave_canvas, false);
+		}
+	}
+
 	// Playback progress, drawn as described at PROGRESS_TRACK_HEIGHT.
 	progress_slider = lv_slider_create(player_menu);
 	lv_obj_set_width(progress_slider, lv_pct(100));
@@ -6080,6 +6696,7 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_add_event_cb(cover_panel, cover_gesture_cb, LV_EVENT_PRESSING, NULL);
 	lv_obj_add_event_cb(cover_panel, cover_gesture_cb, LV_EVENT_RELEASED, NULL);
 	lv_obj_add_event_cb(cover_panel, cover_gesture_cb, LV_EVENT_PRESS_LOST, NULL);
+	lv_obj_add_event_cb(cover_panel, cover_panel_hit_test_cb, LV_EVENT_HIT_TEST, NULL);
 	lv_obj_set_style_border_width(cover_panel, 0, 0);
 	lv_obj_set_style_radius(cover_panel, 0, 0);
 	lv_obj_set_style_pad_all(cover_panel, 0, 0);
@@ -6150,6 +6767,101 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_center(cover_img);
 	lv_obj_set_hidden(cover_img, true);
 
+	alt_text_col = lv_obj_create(cover_panel);
+	lv_obj_remove_style_all(alt_text_col);
+	lv_obj_set_size(alt_text_col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+	lv_obj_align(alt_text_col, LV_ALIGN_BOTTOM_LEFT, ALT_PAD, -ALT_PAD);
+	lv_obj_set_flex_flow(alt_text_col, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_flex_align(alt_text_col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+	lv_obj_set_style_pad_row(alt_text_col, 6, 0);
+	lv_obj_set_scrollable(alt_text_col, false);
+	lv_obj_set_hidden(alt_text_col, true);
+	lv_obj_set_clickable(alt_text_col, false);
+
+	for (int i = 0; i < 2; i++) {
+		lv_obj_t *pill = lv_obj_create(alt_text_col);
+		lv_obj_remove_style_all(pill);
+		lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, 0);
+		lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
+		lv_obj_set_style_pad_hor(pill, ALT_PILL_PAD_H, 0);
+		lv_obj_set_style_pad_ver(pill, ALT_PILL_PAD_V, 0);
+		lv_obj_set_size(pill, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+		lv_obj_set_scrollable(pill, false);
+		lv_obj_set_clickable(pill, false);
+		if (i == 0) {
+			alt_title_pill = pill;
+		} else {
+			alt_artist_pill = pill;
+		}
+	}
+
+	alt_fav_circle = lv_obj_create(cover_panel);
+	lv_obj_remove_style_all(alt_fav_circle);
+	lv_obj_set_size(alt_fav_circle, ALT_FAV_SIZE, ALT_FAV_SIZE);
+	lv_obj_set_style_radius(alt_fav_circle, LV_RADIUS_CIRCLE, 0);
+	lv_obj_set_style_bg_opa(alt_fav_circle, LV_OPA_COVER, 0);
+	lv_obj_align(alt_fav_circle, LV_ALIGN_BOTTOM_RIGHT, -ALT_PAD, -ALT_PAD);
+	lv_obj_set_scrollable(alt_fav_circle, false);
+	lv_obj_set_clickable(alt_fav_circle, false);
+	lv_obj_set_hidden(alt_fav_circle, true);
+
+	studio_box_w = cover_size;
+	studio_box_h = (int)cfg->screen_height - STUDIO_CONTROLS_H;
+	if (studio_box_h < cover_size) {
+		studio_box_h = cover_size;
+	}
+	studio_box = lv_obj_create(cover_panel);
+	lv_obj_remove_style_all(studio_box);
+	lv_obj_set_size(studio_box, studio_box_w, studio_box_h);
+	lv_obj_set_pos(studio_box, 0, 0);
+	lv_obj_set_scrollable(studio_box, false);
+	lv_obj_set_clickable(studio_box, false);
+	lv_obj_set_hidden(studio_box, true);
+
+	studio_head = lv_obj_create(studio_box);
+	lv_obj_remove_style_all(studio_head);
+	lv_obj_set_size(studio_head, cover_size - 2 * STUDIO_MARGIN, STUDIO_HEAD_H);
+	lv_obj_set_scrollable(studio_head, false);
+	lv_obj_set_clickable(studio_head, false);
+
+	studio_text_col = lv_obj_create(studio_head);
+	lv_obj_remove_style_all(studio_text_col);
+	lv_obj_set_size(studio_text_col, cover_size - 2 * STUDIO_MARGIN - 2 * 68, LV_SIZE_CONTENT);
+	lv_obj_align(studio_text_col, LV_ALIGN_CENTER, 0, 0);
+	lv_obj_set_flex_flow(studio_text_col, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_flex_align(studio_text_col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_style_pad_row(studio_text_col, 4, 0);
+	lv_obj_set_style_text_align(studio_text_col, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_set_scrollable(studio_text_col, false);
+	lv_obj_set_clickable(studio_text_col, false);
+
+	studio_cover = lv_image_create(studio_box);
+	lv_obj_set_ignore_layout(studio_cover, true);
+	lv_image_set_inner_align(studio_cover, LV_IMAGE_ALIGN_STRETCH);
+	lv_obj_set_clickable(studio_cover, false);
+
+	studio_empty = lv_obj_create(studio_box);
+	lv_obj_set_ignore_layout(studio_empty, true);
+	lv_obj_add_style(studio_empty, &theme_style_panel, 0);
+	lv_obj_set_style_border_width(studio_empty, 0, 0);
+	lv_obj_set_style_radius(studio_empty, 8, 0);
+	lv_obj_set_scrollable(studio_empty, false);
+	lv_obj_set_clickable(studio_empty, false);
+	lv_obj_set_hidden(studio_empty, true);
+
+	studio_empty_icon = lv_image_create(studio_empty);
+	lv_obj_set_style_image_recolor_opa(studio_empty_icon, LV_OPA_COVER, 0);
+	lv_obj_center(studio_empty_icon);
+	lv_obj_set_clickable(studio_empty_icon, false);
+
+	studio_quality = lv_obj_create(studio_box);
+	lv_obj_remove_style_all(studio_quality);
+	lv_obj_set_flex_flow(studio_quality, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(studio_quality, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_style_pad_column(studio_quality, 8, 0);
+	lv_obj_set_scrollable(studio_quality, false);
+	lv_obj_set_clickable(studio_quality, false);
+
 	lyrics_background = lv_image_create(player_screen);
 	lv_obj_set_ignore_layout(lyrics_background, true);
 	lv_obj_set_size(lyrics_background, cfg->screen_width, cfg->screen_height);
@@ -6200,8 +6912,14 @@ void player_init(gui_config_t *cfg) {
 	bar_height = (int)cfg->top_bar_height;
 	player_set_statusbar_always(config_get_int("screen", "statusbar_always", 0) != 0);
 
-	// Legacy layout choices are ignored; their saved value remains untouched.
+	int saved = (int)config_get_int("screen", "player_layout_alt", 0);
+	layout_choice = (saved == (int)PLAYER_LAYOUT_ALTERNATIVE) ? PLAYER_LAYOUT_ALTERNATIVE
+					: (saved == (int)PLAYER_LAYOUT_STUDIO)	  ? PLAYER_LAYOUT_STUDIO
+															  : PLAYER_LAYOUT_STANDARD;
 	cover_accent = config_get_bool("screen", "cover_accent", false);
+	layout_alt_now = false;
+	layout_studio_now = layout_choice == PLAYER_LAYOUT_STUDIO;
+	layout_wave_now = false;
 	apply_layout();
 
 	// The page's gradients in the colour of whatever is loaded (nothing yet:
@@ -6257,11 +6975,10 @@ void player_set_sonix_ui(bool on) {
 		}
 	}
 
-	menu_style_for_layout();
-	cover_art_layout();
-	np_layout_changed();
+	apply_layout();
 	device_state_t st;
 	device_state_get(&st);
+	update_layout(&st);
 	np_chain_refresh(&st);
 	update_format_label(&st);
 	paint_player_chrome();

@@ -73,6 +73,7 @@ const char *streamkeys_tidal_client_secret(void);
 // out of the source, in a file whoever assembles the firmware fills in.
 const char *streamkeys_podcast_key(void);
 const char *streamkeys_podcast_secret(void);
+const char *streamkeys_listenbrainz_key(void);
 const char *streamkeys_lastfm_key(void);
 const char *streamkeys_lastfm_secret(void);
 

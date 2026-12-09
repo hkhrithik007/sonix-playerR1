@@ -31,6 +31,7 @@
 #include "src/system/audio/eq.h"
 #include "src/system/audio/headset.h"
 #include "src/system/audio/usbaudio.h"
+#include "src/system/audio/waveform.h"
 #include "src/system/bluetooth/bluetooth.h"
 #include "src/system/bluetooth/btlog.h"
 #include "src/system/bluetooth/btplayer.h"
@@ -68,6 +69,7 @@
 #include "src/system/gearboy/gbdb.h"
 #include "src/system/gearboy/gearboy.h"
 #include "src/system/lastfm/lastfm.h"
+#include "src/system/listenbrainz/listenbrainz.h"
 #include "src/system/library/library.h"
 #include "src/system/library/playcount.h"
 #include "src/system/library/playlists.h"
@@ -2287,6 +2289,7 @@ int main(int argc, char **argv) {
 	// the card's root is known, below.
 	subsonicimport_init();
 	lastfm_init();
+	listenbrainz_init();
 
 	lv_init();
 
@@ -2424,6 +2427,8 @@ int main(int argc, char **argv) {
 	// browsing a library only ever decodes each cover once -- the same trick
 	// the stock player uses with its own .hiby/.../cache folder.
 	cover_set_cache_dir(gui_cfg.sd_root_path);
+	waveform_set_cache_dir(gui_cfg.sd_root_path);
+	waveform_start();
 
 	// User playlists: plain .m3u files in <card>/Playlist.
 	playlists_init(gui_cfg.sd_root_path);
