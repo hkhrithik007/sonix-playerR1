@@ -19,6 +19,7 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/nowplaying/trackmenu.h"
 #include "src/gui/shell/gui.h"
+#include "src/gui/shell/pulldown.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/main_menu.h"
 #include "src/gui/shell/quickpanel.h"
@@ -1133,7 +1134,7 @@ void switcher_bind_back_button(lv_obj_t *button) { lv_obj_add_event_cb(button, b
 
 void switch_screen_cb(lv_event_t *e) {
 	// A swipe that started on this button is a swipe, not a tap.
-	if (player_sheet_drag_active() || switcher_back_drag_active() || coverflow_drag_active()) {
+	if (player_sheet_drag_active() || switcher_back_drag_active() || coverflow_drag_active() || pulldown_active()) {
 		return;
 	}
 

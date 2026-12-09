@@ -53,4 +53,10 @@ const lv_image_dsc_t *music_tile_icon(music_tile_t tile);
 void music_rebuild_tiles(void);
 bool music_home_entry(music_tile_t tile, grid_entry_t *entry);
 
+// Whether pulling down on the tiles, or on the library lists they open, checks
+// for new music (libraryscan_check_now). Remembered in [music] pull_to_check, on unless
+// switched off.
+bool music_pull_to_check(void);
+void music_set_pull_to_check(bool on);
+
 #endif /* MUSIC_H */

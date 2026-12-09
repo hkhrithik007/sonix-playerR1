@@ -26,4 +26,11 @@ void libraryscan_choose_folders(void);
 // The folders page.
 void libraryscan_open_folders(void);
 
+// Asks "Check for new music?" and, on yes, brings the library up to date the
+// way Detect changes does (library_check_now), whether that setting is on or
+// not, ending with a toast that says what changed. With no card, or a check
+// already running, it says so instead; with nothing indexed yet it offers the
+// scan.
+void libraryscan_check_now(void);
+
 #endif /* LIBRARYSCAN_H */

@@ -8,6 +8,7 @@
 #include "lvgl/lvgl.h"
 
 #include "src/gui/audio/eqsettings.h"
+#include "src/gui/library/music.h"
 #include "src/gui/audio/msebsettings.h"
 #include "src/gui/audio/peqpage.h"
 #include "src/gui/fonts/fonts.h"
@@ -1343,6 +1344,13 @@ static void scan_folders_cb(lv_event_t *e) {
 	libraryscan_open_folders();
 }
 
+// The same check as the pull on the Music page, for whoever looks for it here.
+static void check_now_row_cb(lv_event_t *e) {
+	(void)e;
+	libraryscan_check_now();
+}
+
+static void pull_to_check_cb(lv_event_t *e) { music_set_pull_to_check(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED)); }
 static void album_chain_cb(lv_event_t *e) {
 	device_state_set_album_chaining(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
@@ -1563,6 +1571,12 @@ static void build_scan_page(gui_config_t *cfg) {
 	option_note(container, "musicsettings_scan_lengths_note");
 	// What it reads: once asked before every scan, now a page of its own.
 	settingsrow_add(container, "libraryscan_folders", &scan_folders_value, scan_folders_cb, NULL);
+	settingsrow_action(container, "musicsettings_check_now", check_now_row_cb, NULL);
+	option_note(container, "libraryscan_check_note");
+	lv_obj_t *pull_switch = NULL;
+	settingsrow_toggle(container, "musicsettings_pull_to_check", &pull_switch, pull_to_check_cb);
+	option_note(container, "musicsettings_pull_to_check_note");
+	lv_obj_set_state(pull_switch, LV_STATE_CHECKED, music_pull_to_check());
 
 	settingsrow_toggle(container, "musicsettings_do_not_ignore_articles", &keep_articles_switch, keep_articles_cb);
 	if (!library_skip_articles()) {
