@@ -276,6 +276,8 @@ static int cover_box_w, cover_box_h; // the artwork spans the full screen width
 #define PROGRESS_KNOB_GROW 7	// how far the knob grows past the track
 #define PROGRESS_TOUCH_REACH 18 // how far past the track a press still seeks
 #define PROGRESS_KNOB_RING 0
+#define NP_SEEK_BAND_H 72	   // the bar's 10 px track in the middle of it
+#define NP_SEEK_MARGIN ((NP_SEEK_BAND_H - PROGRESS_TRACK_HEIGHT) / 2)
 
 #define FAV_BTN_W 48
 #define FAV_BTN_H 44
@@ -4931,8 +4933,6 @@ void player_sheet_attach_drag(lv_obj_t *obj, bool opening) {
 #define NP_PANEL_PAD_H 16
 #define NP_PANEL_PAD_TOP 16
 #define NP_PANEL_PAD_BOTTOM 16 // above the screen's edge
-#define NP_SEEK_BAND_H 72	   // the bar's 10 px track in the middle of it
-#define NP_SEEK_MARGIN ((NP_SEEK_BAND_H - PROGRESS_TRACK_HEIGHT) / 2)
 #define NP_TIMES_LIFT (-8)
 #define NP_TRANSPORT_TOP 6
 #define NP_TRANSPORT_GAP 12
