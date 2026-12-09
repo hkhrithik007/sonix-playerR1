@@ -1004,6 +1004,10 @@ static void cover_show(bool have_cover) {
 static void paint_seek_track(void) {
 	if (!progress_slider)
 		return;
+	if (layout_wave_now) {
+		lv_obj_set_style_bg_opa(progress_slider, LV_OPA_TRANSP, LV_PART_MAIN);
+		return;
+	}
 	lv_obj_set_style_bg_color(progress_slider, sx_pal()->np_text2, LV_PART_MAIN);
 	lv_obj_set_style_bg_opa(progress_slider, theme_is_dark() ? LV_OPA_50 : LV_OPA_70, LV_PART_MAIN);
 }
