@@ -32,6 +32,7 @@ This is everything Sonix Player can do today, on both the **R1** and the **R3 Pr
 - **Split artists and genres** - a track with "A & B" or "A feat. B" shows up under both names. You choose the symbols that split them, and you can add names that must never be split.
 - **Join albums** - tracks of the same album in the same folder become one album, even if the artists are different.
 - **Detect changes** - new tracks are added by themselves when the player starts, when the microSD goes back in, after USB or after Wi-Fi transfer. It can also pick up tracks you retagged.
+- **Check for new music** - pull down on the Music page or at the top of its lists (All tracks, Albums, Artists...), or use Settings > Music > Scan options, to run the same check right away. It asks first, adds the new tracks and takes out the deleted ones without scanning again, says how many changed, and brings the list on screen up to date. The pull can be switched off on the same settings page.
 - **Alternative album view** - the album opens with its big cover on top, with title, artist, genre and year, and the tracks underneath.
 - **Tapping an artist, a genre or a year** can open its albums instead of its tracks.
 - **Show artist** under the title in the lists you choose.
@@ -178,7 +179,7 @@ This is everything Sonix Player can do today, on both the **R1** and the **R3 Pr
 - **Double click** - two quick presses of a button do the action you choose.
 - **In-line remote** - on wired headphones: one click play/pause, two clicks next, three clicks previous. USB-C headphones with buttons work too.
 - **Lock the buttons** with the screen off: volume down + power. The power button and the remote always work.
-- **Keyboard** - eleven layouts (English, Italian, German, Spanish, French, Dutch, Polish, Brazilian Portuguese, Czech, Russian, Japanese), as a full keyboard or as a phone keypad (T9). Japanese types romaji as hiragana or katakana, has a ten-key kana pad (tap a key again, or flick it, for the next kana of its row) and offers kanji candidates for the hiragana before the caret.
+- **Keyboard** - thirteen layouts (English, Italian, German, Spanish, French, Dutch, Polish, Brazilian Portuguese, Czech, Russian, Ukrainian, Norwegian, Japanese), as a full keyboard or as a phone keypad (T9). Japanese types romaji as hiragana or katakana, has a ten-key kana pad (tap a key again, or flick it, for the next kana of its row) and offers kanji candidates for the hiragana before the caret.
 - **Screenshots** - turn them on in Settings > More, then press volume up + power to save the screen to the card.
 
 ## Screen and appearance
@@ -193,7 +194,7 @@ This is everything Sonix Player can do today, on both the **R1** and the **R3 Pr
 
 ## Power and battery
 
-- **Standby** after the time you choose, and **auto power-off** when nothing is playing.
+- **Standby** after the time you choose, and **auto power-off** when nothing is playing. Standby wait is a slider with preset times from 1 min up to 720 min (12 h), plus a **Custom** field for any minute in `1-720`.
 - **Battery screen when off** - plug in the charger with the player off and you see the battery level. Press the power button to see it again, hold it to start the player.
 - **Charge limit** - stop charging before 100% to make the battery last longer: at 80% on the R1, or anywhere from 80% to 100% on the R3 Pro II. On the R1 you can also limit the charging current to 500 mA.
 - **Low battery** - a warning at 5%, and at 1% the player turns itself off with a 10 second countdown, also in standby.

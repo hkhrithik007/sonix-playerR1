@@ -400,10 +400,25 @@ done
 [ -n "$BUILDABLE" ] || die "no stock firmware to start from. Put at least one of
   r3proii_original.upt / r1_original.upt next to this script."
 
-BUILD_STAMP="$(get_stamp "$PLAYER_BIN")"
+BINARY_STAMP="$(get_stamp "$PLAYER_BIN")"
+BUILD_STAMP="$BINARY_STAMP"
+# Anything not built by the release workflow (RELEASE_BUILD=1) is a development
+# build: build_version says so, and which commit of this tree it was packed from
+# -- with -dirty when there were uncommitted changes -- ahead of the usual time
+# stamp. That is the commit checked out now, which is the one sonix_player was
+# built from only when it was built from this same checkout without changes.
+if [ "${RELEASE_BUILD:-0}" != "1" ]; then
+	SHA="$(git -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null || true)"
+	if [ -n "$SHA" ]; then
+		git -C "$SCRIPT_DIR" diff --quiet HEAD 2>/dev/null || SHA="$SHA-dirty"
+		BUILD_STAMP="dev-$SHA-$BINARY_STAMP"
+	else
+		BUILD_STAMP="dev-$BINARY_STAMP"
+	fi
+fi
 TODAY="$(date +%d%m%Y)"
-say "    binary:  sonix_player, $(get_size "$PLAYER_BIN") bytes, built $BUILD_STAMP"
-if [ "${BUILD_STAMP:0:8}" != "$TODAY" ]; then
+say "    binary:  sonix_player, $(get_size "$PLAYER_BIN") bytes, built $BINARY_STAMP"
+if [ "${BINARY_STAMP:0:8}" != "$TODAY" ]; then
 	warn "sonix_player was not built today; build_version will still say when it was."
 fi
 
@@ -913,6 +928,20 @@ build_one() {
 	  but this is the $MODEL_NAME image. Check assets/$MODEL_DIR/$SYSTEM_INFO."
 	say "    device-name = $FOUND_NAME"
 
+	# A development build says so in OS_version too: "1.3.3" becomes "1.3.3-dev".
+	# The player's update check reads only the numbers, so it still offers every
+	# release above 1.3.3 and not 1.3.3 itself. Found and rewritten the same way
+	# as build_version below.
+	if [ "${RELEASE_BUILD:-0}" != "1" ]; then
+		OS_KEY="$(grep -oE '"[Oo][Ss]_[Vv][Ee][Rr][Ss][Ii][Oo][Nn]"' "$JSON" | head -1 || true)"
+		[ -n "$OS_KEY" ] || die "$SYSTEM_INFO has no OS_version key, in any case."
+		if ! grep -qE "$OS_KEY[[:space:]]*:[[:space:]]*\"[^\"]*-dev\"" "$JSON"; then
+			sed_file "s/($OS_KEY[[:space:]]*:[[:space:]]*\")v?([^\"]*)(\")/\\1\\2-dev\\3/" "$JSON"
+		fi
+		grep -qE "$OS_KEY[[:space:]]*:[[:space:]]*\"[^\"]*-dev\"" "$JSON" || die "$OS_KEY was not marked -dev."
+		say "    $OS_KEY = $(grep -oE "$OS_KEY[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$JSON" | head -1 | sed -E 's/.*"([^"]*)"$/\1/')"
+	fi
+
 	# Whatever case the key was written in. The player reads it case-insensitively
 	# (find_nocase in src/system/device/sysinfo.c), so "Build_version" and
 	# "build_version" are equally correct in the file and this has to accept the
@@ -926,7 +955,12 @@ build_one() {
 
 	grep -q "\"$BUILD_STAMP\"" "$JSON" || die "$KEY was not rewritten."
 	say "    $KEY = $BUILD_STAMP"
-	RELEASE_TAG=${RELEASE_TAG:-} sh "$SCRIPT_DIR/../tools/check-release-version.sh" "$JSON"
+	# Only a release has to pass the release check: a development build is
+	# meant to fail it, with its -dev version and dev- build_version.
+	if [ "${RELEASE_BUILD:-0}" = "1" ]; then
+		RELEASE_TAG=${RELEASE_TAG:-} python3 "$SCRIPT_DIR/../tools/check-release-version.py" "$JSON" \
+		|| die "$SYSTEM_INFO failed the release version check."
+	fi
 	say ""
 
 	# ==========================================================================
