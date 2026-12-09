@@ -20,10 +20,11 @@
 //                 matched to MiSans
 //   thai.otf      MiSans Thai
 //   arabic.otf    MiSans Arabic
+//   hebrew.otf    Noto Sans Hebrew
 //   japanese.otf  FOT-Rodin, for kana, kanji and CJK punctuation when the
 //                 interface is in Japanese
 //
-// The last four each have a -bold file for the bold sizes, optional like
+// The last five each have a -bold file for the bold sizes, optional like
 // bold.otf. fonts_init() opens them once and builds one fallback chain per
 // size: the optional prototype face answers first, with MiSans and script
 // faces retained as fallbacks. Without it, the original default is used.
