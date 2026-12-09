@@ -73,23 +73,7 @@ static void flush_locked(void) {
 void playcount_flush(void) {
 	pthread_mutex_lock(&play_lock);
 	flush_locked();
-	bool lastfm = lastfm_active();
-	playcount_play_t now = {
-		.generation = play.generation,
-		.playing = live && playing,
-		.skip = live && play.skip,
-		.counts = counts,
-		.boot_start = play.boot_start,
-		.real_start = play.real_start,
-		.duration = live ? (int)(play.duration + 0.5) : 0,
-		.artist = live ? play.artist : "",
-		.title = live ? play.title : "",
-		.album = live ? play.album : "",
-	};
 	pthread_mutex_unlock(&play_lock);
-	if (lastfm) {
-		lastfm_note_play(&now);
-	}
 }
 
 static double boot_seconds(void) {
