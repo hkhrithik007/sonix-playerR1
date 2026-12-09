@@ -2757,9 +2757,9 @@ static void apply_layout(void) {
 static void update_layout(const device_state_t *state) {
 	bool local = playing_local_file(state);
 	bool lyrics = lyrics_wanted && local;
-	bool studio = layout_choice == PLAYER_LAYOUT_STUDIO;
-	bool wave = layout_choice == PLAYER_LAYOUT_ALTERNATIVE && local;
-	bool alt = wave;
+	bool studio = sonix_ui && layout_choice == PLAYER_LAYOUT_STUDIO;
+	bool wave = sonix_ui && layout_choice == PLAYER_LAYOUT_ALTERNATIVE && local;
+	bool alt = false;
 	if (studio == layout_studio_now && alt == layout_alt_now && wave == layout_wave_now && lyrics == lyrics_allowed &&
 		alt_title_pill) {
 		return;
@@ -6918,7 +6918,7 @@ void player_init(gui_config_t *cfg) {
 															  : PLAYER_LAYOUT_STANDARD;
 	cover_accent = config_get_bool("screen", "cover_accent", false);
 	layout_alt_now = false;
-	layout_studio_now = layout_choice == PLAYER_LAYOUT_STUDIO;
+	layout_studio_now = sonix_ui && layout_choice == PLAYER_LAYOUT_STUDIO;
 	layout_wave_now = false;
 	apply_layout();
 

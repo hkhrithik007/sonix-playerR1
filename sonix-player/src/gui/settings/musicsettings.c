@@ -18,7 +18,6 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/sx_mini.h"
 #include "src/gui/settings/artistexceptions.h"
-#include "src/gui/settings/lastfmsettings.h"
 #include "src/gui/settings/listenbrainzsettings.h"
 #include "src/gui/shell/confirm.h"
 #include "src/gui/shell/icons.h"
@@ -1663,6 +1662,7 @@ static void layout_refresh(void) {
 	if (!layout_standard_pill) {
 		return;
 	}
+	lv_obj_set_hidden(lv_obj_get_parent(layout_pills), !player_sonix_ui());
 	player_layout_t chosen = player_layout_get();
 	settingsrow_pill_active(layout_standard_pill, chosen == PLAYER_LAYOUT_STANDARD);
 	settingsrow_pill_active(layout_alternative_pill, chosen == PLAYER_LAYOUT_ALTERNATIVE);
@@ -2198,9 +2198,6 @@ void musicsettings_init(gui_config_t *cfg) {
 
 	build_nowplaying_page(cfg);
 	settingsrow_add(container, "musicsettings_now_playing", NULL, switch_screen_cb, nowplaying_screen);
-
-	lastfmsettings_init(cfg);
-	settingsrow_add(container, "lastfm", NULL, switch_screen_cb, lastfmsettings_screen());
 
 	listenbrainzsettings_init(cfg);
 	settingsrow_add(container, "listenbrainz", NULL, switch_screen_cb, listenbrainzsettings_screen());
