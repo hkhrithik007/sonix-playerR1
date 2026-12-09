@@ -735,7 +735,7 @@ jobs:
 
           **Commit:** ${GITHUB_SHA}
 
-          **Run:** #${GITHUB_RUN_NUMBER}
+          **Run:** `hkhrithik007#${GITHUB_RUN_NUMBER}`
 
           **Base firmware:** latest official HiBy R1 firmware
 
